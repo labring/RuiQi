@@ -13,10 +13,8 @@
             "protect": "Protection logs"
         },
         "monitor": {
-            "overview": "Monitor"
-        },
-        "overview": {
-            "viewer": "Overview"
+            "overview": "Monitor",
+            "dashboard": "Security Dashboard"
         },
         "rules": {
             "system": "System rules",

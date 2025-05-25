@@ -13,10 +13,8 @@
             "protect": "防护日志"
         },
         "monitor": {
-            "overview": "监控"
-        },
-        "overview": {
-            "viewer": "监控大屏"
+            "overview": "监控",
+            "dashboard": "防护大屏"
         },
         "rules": {
             "system": "系统规则",
