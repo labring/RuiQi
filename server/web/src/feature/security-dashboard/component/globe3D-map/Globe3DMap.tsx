@@ -115,11 +115,11 @@ const Globe3DMap = React.memo(({ wafAttackTrajectoryData }: { wafAttackTrajector
         wafSecurityGlobeInstance.renderer.setSize(rect.width, rect.height)
 
         // 确保重用实例时也设置正确的旋转角度
-        if (wafSecurityGlobeInstance.globe) {
-            console.log('Setting rotation for reused globe instance...')
-            wafSecurityGlobeInstance.globe.rotation.y = -Math.PI * (95 / 180)  // -95度
-            wafSecurityGlobeInstance.globe.rotation.z = -Math.PI / 8  // 轻微倾斜
-        }
+        // if (wafSecurityGlobeInstance.globe) {
+        //     console.log('Setting rotation for reused globe instance...')
+        //     wafSecurityGlobeInstance.globe.rotation.y = -Math.PI * (95 / 180)  // -95度
+        //     wafSecurityGlobeInstance.globe.rotation.z = -Math.PI / 8  // 轻微倾斜
+        // }
     }
 
     // 创建新的Globe实例
@@ -168,7 +168,7 @@ const Globe3DMap = React.memo(({ wafAttackTrajectoryData }: { wafAttackTrajector
 
             // 设置相机
             camera.aspect = rect.width / rect.height
-            camera.position.z = 300  // 从400减少到280，让球体显示更大
+            camera.position.z = 320  // 从400减少到280，让球体显示更大
             camera.position.x = 0
             camera.position.y = 0
             camera.updateProjectionMatrix()
@@ -218,14 +218,14 @@ const Globe3DMap = React.memo(({ wafAttackTrajectoryData }: { wafAttackTrajector
             globe.onGlobeReady(() => {
                 console.log('Globe is ready!')
                 // 在地球准备好后设置旋转角度
-                globe.rotation.y = -Math.PI * (95 / 180)  // -95度
-                globe.rotation.z = -Math.PI / 8  // 轻微倾斜以获得更好的视角
+                // globe.rotation.y = -Math.PI * (95 / 180)  // -95度
+                // globe.rotation.z = -Math.PI / 8  // 轻微倾斜以获得更好的视角
             })
 
             // 立即设置旋转角度（不等待onGlobeReady）
-            console.log('Setting globe rotation immediately...')
-            globe.rotation.y = -Math.PI * (95 / 180)  // -95度
-            globe.rotation.z = -Math.PI / 8  // 轻微倾斜以获得更好的视角
+            // console.log('Setting globe rotation immediately...')
+            // globe.rotation.y = -Math.PI * (95 / 180)  // -95度
+            // globe.rotation.z = -Math.PI / 8  // 轻微倾斜以获得更好的视角
 
             // 更新全局实例
             wafSecurityGlobeInstance.renderer = renderer
@@ -320,14 +320,14 @@ const Globe3DMap = React.memo(({ wafAttackTrajectoryData }: { wafAttackTrajector
 
         const globe = wafSecurityGlobeInstance.globe
 
-        // 确保每次数据更新时都设置正确的旋转角度
-        console.log('Setting rotation in data update...')
-        // 先重置旋转
-        globe.rotation.set(0, 0, 0)
-        // 然后应用新的旋转
-        globe.rotation.y = -Math.PI * (95 / 180)  // -95度
-        globe.rotation.z = -Math.PI / 8  // 轻微倾斜
-        console.log('Current globe rotation:', globe.rotation.y, globe.rotation.z)
+        // // 确保每次数据更新时都设置正确的旋转角度
+        // console.log('Setting rotation in data update...')
+        // // 先重置旋转
+        // globe.rotation.set(0, 0, 0)
+        // // 然后应用新的旋转
+        // globe.rotation.y = -Math.PI * (95 / 180)  // -95度
+        // globe.rotation.z = -Math.PI / 8  // 轻微倾斜
+        // console.log('Current globe rotation:', globe.rotation.y, globe.rotation.z)
 
         // 生成WAF攻击源点和防护中心数据
         const attackPointsData = Array.from(wafAttackTrajectoryData

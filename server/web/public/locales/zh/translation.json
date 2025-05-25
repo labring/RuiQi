@@ -621,5 +621,26 @@
             "cleanupFailed": "清理失败",
             "cleanupError": "清理过期记录时出现错误"
         }
+    },
+    "securityDashboard": {
+        "title": "安全防护监控大屏",
+        "stats": {
+            "blockCount24h": "近24小时拦截数",
+            "attackIPCount24h": "近24小时攻击IP数",
+            "totalRequests24h": "近24小时访问次数"
+        },
+        "attackIPList": {
+            "title": "24小时攻击IP",
+            "noData": "暂无攻击IP数据",
+            "attackCount": "次"
+        },
+        "realtimeAttacks": {
+            "title": "实时攻击列表",
+            "noData": "暂无实时攻击数据"
+        },
+        "qpsChart": {
+            "title": "实时QPS监控",
+            "tooltip": "{{time}}: {{value}} QPS"
+        }
     }
 }

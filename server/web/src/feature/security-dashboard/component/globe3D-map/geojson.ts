@@ -5,19 +5,19 @@
  * The valid values for the "type" property of GeoJSON geometry objects.
  * https://tools.ietf.org/html/rfc7946#section-1.4
  */
-export type GeoJsonGeometryTypes = Geometry["type"];
+export type GeoJsonGeometryTypes = Geometry["type"]
 
 /**
  * The value values for the "type" property of GeoJSON Objects.
  * https://tools.ietf.org/html/rfc7946#section-1.4
  */
-export type GeoJsonTypes = GeoJSON["type"];
+export type GeoJsonTypes = GeoJSON["type"]
 
 /**
  * Bounding box
  * https://tools.ietf.org/html/rfc7946#section-5
  */
-export type BBox = [number, number, number, number] | [number, number, number, number, number, number];
+export type BBox = [number, number, number, number] | [number, number, number, number, number, number]
 
 /**
  * A Position is an array of coordinates.
@@ -60,7 +60,7 @@ export type BBox = [number, number, number, number] | [number, number, number, n
  * 	 throw new TypeError("Position is not a 2D or 3D point");
  * }
  */
-export type Position = number[];
+export type Position = number[]
 
 /**
  * The base GeoJSON object.
@@ -77,7 +77,7 @@ export interface GeoJsonObject {
     /**
      * Specifies the type of GeoJSON object.
      */
-    type: GeoJsonTypes;
+    type: GeoJsonTypes
     /**
      * Bounding box of the coordinate range of the object's Geometries, Features, or Feature Collections.
      * The value of the bbox member is an array of length 2*n where n is the number of dimensions
@@ -86,28 +86,28 @@ export interface GeoJsonObject {
      * The axes order of a bbox follows the axes order of geometries.
      * https://tools.ietf.org/html/rfc7946#section-5
      */
-    bbox?: BBox | undefined;
+    bbox?: BBox | undefined
 }
 
 /**
  * Union of GeoJSON objects.
  */
-export type GeoJSON<G extends Geometry | null = Geometry, P = GeoJsonProperties> = G | Feature<G, P> | FeatureCollection<G, P>;
+export type GeoJSON<G extends Geometry | null = Geometry, P = GeoJsonProperties> = G | Feature<G, P> | FeatureCollection<G, P>
 
 /**
  * Geometry object.
  * https://tools.ietf.org/html/rfc7946#section-3
  */
-export type Geometry = Point | MultiPoint | LineString | MultiLineString | Polygon | MultiPolygon | GeometryCollection;
-export type GeometryObject = Geometry;
+export type Geometry = Point | MultiPoint | LineString | MultiLineString | Polygon | MultiPolygon | GeometryCollection
+export type GeometryObject = Geometry
 
 /**
  * Point geometry object.
  * https://tools.ietf.org/html/rfc7946#section-3.1.2
  */
 export interface Point extends GeoJsonObject {
-    type: "Point";
-    coordinates: Position;
+    type: "Point"
+    coordinates: Position
 }
 
 /**
@@ -115,8 +115,8 @@ export interface Point extends GeoJsonObject {
  *  https://tools.ietf.org/html/rfc7946#section-3.1.3
  */
 export interface MultiPoint extends GeoJsonObject {
-    type: "MultiPoint";
-    coordinates: Position[];
+    type: "MultiPoint"
+    coordinates: Position[]
 }
 
 /**
@@ -124,8 +124,8 @@ export interface MultiPoint extends GeoJsonObject {
  * https://tools.ietf.org/html/rfc7946#section-3.1.4
  */
 export interface LineString extends GeoJsonObject {
-    type: "LineString";
-    coordinates: Position[];
+    type: "LineString"
+    coordinates: Position[]
 }
 
 /**
@@ -133,8 +133,8 @@ export interface LineString extends GeoJsonObject {
  * https://tools.ietf.org/html/rfc7946#section-3.1.5
  */
 export interface MultiLineString extends GeoJsonObject {
-    type: "MultiLineString";
-    coordinates: Position[][];
+    type: "MultiLineString"
+    coordinates: Position[][]
 }
 
 /**
@@ -142,8 +142,8 @@ export interface MultiLineString extends GeoJsonObject {
  * https://tools.ietf.org/html/rfc7946#section-3.1.6
  */
 export interface Polygon extends GeoJsonObject {
-    type: "Polygon";
-    coordinates: Position[][];
+    type: "Polygon"
+    coordinates: Position[][]
 }
 
 /**
@@ -151,8 +151,8 @@ export interface Polygon extends GeoJsonObject {
  * https://tools.ietf.org/html/rfc7946#section-3.1.7
  */
 export interface MultiPolygon extends GeoJsonObject {
-    type: "MultiPolygon";
-    coordinates: Position[][][];
+    type: "MultiPolygon"
+    coordinates: Position[][][]
 }
 
 /**
@@ -160,31 +160,31 @@ export interface MultiPolygon extends GeoJsonObject {
  * https://tools.ietf.org/html/rfc7946#section-3.1.8
  */
 export interface GeometryCollection<G extends Geometry = Geometry> extends GeoJsonObject {
-    type: "GeometryCollection";
-    geometries: G[];
+    type: "GeometryCollection"
+    geometries: G[]
 }
 
-export type GeoJsonProperties = { [name: string]: any } | null;
+export type GeoJsonProperties = { [name: string]: unknown } | null
 
 /**
  * A feature object which contains a geometry and associated properties.
  * https://tools.ietf.org/html/rfc7946#section-3.2
  */
 export interface Feature<G extends Geometry | null = Geometry, P = GeoJsonProperties> extends GeoJsonObject {
-    type: "Feature";
+    type: "Feature"
     /**
      * The feature's geometry
      */
-    geometry: G;
+    geometry: G
     /**
      * A value that uniquely identifies this feature in a
      * https://tools.ietf.org/html/rfc7946#section-3.2.
      */
-    id?: string | number | undefined;
+    id?: string | number | undefined
     /**
      * Properties associated with this feature.
      */
-    properties: P;
+    properties: P
 }
 
 /**
@@ -192,6 +192,6 @@ export interface Feature<G extends Geometry | null = Geometry, P = GeoJsonProper
  *  https://tools.ietf.org/html/rfc7946#section-3.3
  */
 export interface FeatureCollection<G extends Geometry | null = Geometry, P = GeoJsonProperties> extends GeoJsonObject {
-    type: "FeatureCollection";
-    features: Array<Feature<G, P>>;
+    type: "FeatureCollection"
+    features: Array<Feature<G, P>>
 }
