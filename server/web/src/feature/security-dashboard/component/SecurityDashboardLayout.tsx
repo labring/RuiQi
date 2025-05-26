@@ -11,6 +11,7 @@ import { Maximize2, Minimize2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { OverviewStats } from '@/types/stats'
 import { AttackEventAggregateResult } from '@/types/log'
+import { useDebounce } from '@/hooks/useDebounce'
 
 /**
  * 安全大屏布局组件
@@ -20,9 +21,10 @@ export const SecurityDashboardLayout: React.FC = () => {
     const { t, i18n } = useTranslation()
     const [currentTime, setCurrentTime] = useState(new Date())
     const [isFullscreen, setIsFullscreen] = useState(false)
-    
+
     // 独立的状态管理 - 只有数据真正变化时才更新
     const [globeData, setGlobeData] = useState<WAFAttackTrajectory[]>([])
+    const globeDataDebounce = useDebounce(globeData, 10000) // 10 秒防抖，防抖时间要大于轮训时间
     const [statsData, setStatsData] = useState<OverviewStats | null>(null)
     const [realtimeAttacksData, setRealtimeAttacksData] = useState<AttackEventAggregateResult[]>([])
     const [attackIPsData, setAttackIPsData] = useState<AttackEventAggregateResult[]>([])
@@ -30,11 +32,9 @@ export const SecurityDashboardLayout: React.FC = () => {
     // 用于数据变化检测的ref - 避免无限渲染
     const prevDataRef = useRef<{
         overviewStats: OverviewStats | null
-        realtimeAttacks: AttackEventAggregateResult[] | null
         attackEvents: typeof attackEvents.data | null
     }>({
         overviewStats: null,
-        realtimeAttacks: null,
         attackEvents: null
     })
 
@@ -98,7 +98,7 @@ export const SecurityDashboardLayout: React.FC = () => {
 
         // 检查统计数据是否发生变化
         const statsChanged = JSON.stringify(currentStats) !== JSON.stringify(prevStats)
-        
+
         if (statsChanged) {
             console.log('统计数据发生变化，更新状态...')
             prevDataRef.current.overviewStats = currentStats || null
@@ -106,42 +106,27 @@ export const SecurityDashboardLayout: React.FC = () => {
         }
     }, [overviewStats.data])
 
-    // 监听实时攻击数据变化，只有真正变化时才更新状态
-    useEffect(() => {
-        const currentAttacks = realtimeAttacks
-        const prevAttacks = prevDataRef.current.realtimeAttacks
-
-        // 检查实时攻击数据是否发生变化
-        const attacksChanged = JSON.stringify(currentAttacks) !== JSON.stringify(prevAttacks)
-        
-        if (attacksChanged) {
-            console.log('实时攻击数据发生变化，更新状态...')
-            prevDataRef.current.realtimeAttacks = currentAttacks
-            setRealtimeAttacksData(currentAttacks)
-        }
-    }, [realtimeAttacks])
 
     // 监听攻击事件数据变化，更新3D地球数据和攻击IP列表
     useEffect(() => {
         const currentAttackEvents = attackEvents.data
         const prevAttackEvents = prevDataRef.current.attackEvents
 
-        // 检查攻击事件数据是否发生变化
+        // 检查攻击事件数据是否发生变化（数据已在 hook 中标准化）
         const attackEventsChanged = JSON.stringify(currentAttackEvents) !== JSON.stringify(prevAttackEvents)
-        console.log('currentAttackEvents', currentAttackEvents)
-        console.log('prevAttackEvents', prevAttackEvents)
-        console.log('attackEventsChanged', attackEventsChanged)
-        
+
+
         if (!attackEventsChanged) {
             return // 数据没有变化，不更新
         }
 
-        console.log('攻击事件数据发生变化，更新3D地球和攻击IP列表...')
+        console.log('攻击事件数据发生变化，更新3D地球和攻击IP列表,实时攻击列表...')
         prevDataRef.current.attackEvents = currentAttackEvents
 
-        if (!currentAttackEvents?.results) {
+        if (!currentAttackEvents?.results || currentAttackEvents?.results?.length === 0) {
             setGlobeData([])
             setAttackIPsData([])
+            setRealtimeAttacksData([])
             return
         }
 
@@ -168,15 +153,15 @@ export const SecurityDashboardLayout: React.FC = () => {
 
         // 更新攻击IP列表数据
         setAttackIPsData(attackIPs)
-    }, [attackEvents.data, attackIPs])
+        setRealtimeAttacksData(realtimeAttacks)
+    }, [attackEvents.data])
 
     return (
-        <div 
-            className={`relative w-full bg-gradient-to-br from-[#0d0c27] via-[#1a1336] to-[#2d1b54] overflow-hidden ${
-                isFullscreen 
-                    ? 'fixed inset-0 z-[9999] h-screen w-screen' 
-                    : 'h-screen'
-            }`}
+        <div
+            className={`relative w-full bg-gradient-to-br from-[#0d0c27] via-[#1a1336] to-[#2d1b54] overflow-hidden ${isFullscreen
+                ? 'fixed inset-0 z-[9999] h-screen w-screen'
+                : 'h-screen'
+                }`}
             style={isFullscreen ? {
                 margin: 0,
                 padding: 0,
@@ -186,7 +171,7 @@ export const SecurityDashboardLayout: React.FC = () => {
         >
             {/* 3D地球背景 - 使用独立状态数据 */}
             <div className="absolute inset-0 z-0 w-full h-full">
-                <Globe3DMap wafAttackTrajectoryData={globeData} />
+                <Globe3DMap wafAttackTrajectoryData={globeDataDebounce} />
             </div>
 
             {/* 顶部标题栏 */}
