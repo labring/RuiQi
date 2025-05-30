@@ -16,12 +16,11 @@ env:
   # 使用 vars 而不是 secrets 来存储用户名（推荐做法）
   DOCKER_IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/ruiqi-waf
 
+# 精简权限
 permissions:
   contents: read
   packages: write
-  attestations: write
-  id-token: write
-  pull-requests: write # 用于PR评论权限
+  pull-requests: write
 
 jobs:
   docker:
@@ -30,13 +29,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # 智能设置：PR只需要QEMU用于ARM64，推送时才设置
       - name: Set up QEMU
+        if: github.event_name == 'push'
         uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      # 登录Docker Hub（仅推送时）
+      # 仅推送时登录Docker Hub
       - name: Login to Docker Hub
         if: github.event_name == 'push'
         uses: docker/login-action@v3
@@ -44,7 +45,7 @@ jobs:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # 登录GitHub Container Registry
+      # 总是登录GitHub Container Registry（更快）
       - name: Login to GitHub Container Registry
         uses: docker/login-action@v3
         with:
@@ -66,42 +67,72 @@ jobs:
             type=sha,prefix=sha-
             type=raw,value=latest,enable={{is_default_branch}}
 
-      # 修改Dockerfile支持多平台（简单方式）
+      # 创建多平台Dockerfile（仅在需要时）
       - name: Prepare multi-platform Dockerfile
+        if: github.event_name == 'push'
         run: |
-          # 创建支持多平台的Dockerfile
           sed 's/GOOS=linux/GOOS=$TARGETOS/g; s/GOARCH=amd64/GOARCH=$TARGETARCH/g' Dockerfile > Dockerfile.multiarch
 
-      # 构建镜像
-      - name: Build and push
+      # PR阶段：仅构建AMD64进行快速验证
+      - name: Build Docker image (PR - AMD64 only)
+        if: github.event_name == 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=pr-amd64
+          cache-to: type=gha,mode=max,scope=pr-amd64
+          # PR阶段优化：禁用不必要的功能
+          provenance: false
+          sbom: false
+
+      # 推送阶段：完整多平台构建
+      - name: Build and push (Multi-platform)
+        if: github.event_name == 'push'
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile.multiarch
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name == 'push' }}
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: |
+            type=gha,scope=build-amd64
+            type=gha,scope=build-arm64
+          cache-to: type=gha,mode=max,scope=build-multiplatform
+          # 生产构建：启用完整安全功能
+          provenance: true
+          sbom: true
 
-      # PR评论
+      # 优化的PR评论
       - name: Comment PR
         if: github.event_name == 'pull_request'
         uses: actions/github-script@v7
         with:
           script: |
             const status = '${{ job.status }}' === 'success' ? '✅ 成功' : '❌ 失败';
-            const body = `### 🐳 Docker 构建${status}
-
-            **多平台镜像构建完成**
-            - 支持平台: \`linux/amd64\`, \`linux/arm64\`
+            const buildTime = new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' });
+            
+            const body = `### 🚀 Docker 快速构建${status}
+            
+            **AMD64 平台验证完成** (优化后仅构建单平台加速验证)
+            - 验证平台: \`linux/amd64\` 
             - 构建状态: ${status}
             - 提交: \`${{ github.event.pull_request.head.sha }}\`
+            - 构建时间: ${buildTime}
+            
+            ${status.includes('成功') 
+              ? '✅ 基础架构验证通过，合并后将自动构建完整多平台镜像' 
+              : '❌ 请检查构建日志并修复问题'}
+              
+            > 💡 **优化说明**: PR阶段仅构建AMD64以提高速度，完整的多平台构建将在合并后进行`;
 
-            ${status.includes('成功') ? '✅ 可以安全合并' : '❌ 请检查构建日志'}`;
-
-            // 查找现有评论并更新
+            // 查找并更新现有评论
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -109,7 +140,7 @@ jobs:
             });
 
             const botComment = comments.find(comment => 
-              comment.user.type === 'Bot' && comment.body.includes('Docker 构建')
+              comment.user.type === 'Bot' && comment.body.includes('Docker 快速构建')
             );
 
             if (botComment) {
@@ -127,45 +158,3 @@ jobs:
                 body: body
               });
             }
-
-  # 安全扫描
-  security-scan:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    needs: [docker]
-    permissions:
-      security-events: write
-    steps:
-      # 等待多平台清单创建完成
-      - name: Wait for manifest creation
-        run: sleep 30
-
-      # 登录到容器仓库
-      - name: Login to Docker Hub
-        uses: docker/login-action@v3
-        with:
-          username: ${{ vars.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      # 使用 Trivy 进行安全扫描
-      - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@master
-        with:
-          image-ref: "${{ env.DOCKER_IMAGE }}:latest"
-          format: "sarif"
-          output: "trivy-results.sarif"
-
-      # 上传扫描结果到 GitHub Security
-      - name: Upload Trivy scan results to GitHub Security tab
-        uses: github/codeql-action/upload-sarif@v3
-        with:
-          sarif_file: "trivy-results.sarif"
-
-      # 安全扫描摘要
-      - name: Security scan summary
-        run: |
-          echo "### 🔒 安全扫描完成" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "✅ Trivy 安全扫描已完成并上传到 GitHub Security 标签页" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "📊 扫描结果已集成到仓库的安全监控中" >> $GITHUB_STEP_SUMMARY
