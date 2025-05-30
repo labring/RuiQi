@@ -1,0 +1,107 @@
+name: Dependabot Docker Build
+
+on:
+  # 只在 Dependabot PR 时触发
+  pull_request:
+    branches: [main, master, develop]
+    types: [opened, synchronize, reopened]
+
+env:
+  DOCKER_IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/ruiqi-waf
+
+# Dependabot 专用权限设置（最小权限）
+permissions:
+  contents: read
+  # 不授予 PR 写权限，避免权限冲突
+
+jobs:
+  dependabot-docker-build:
+    runs-on: ubuntu-latest
+    # 只为 Dependabot PR 运行
+    if: github.actor == 'dependabot[bot]'
+
+    steps:
+      # 检出代码
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # 设置 Docker Buildx
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # 简单的标签生成（避免复杂的 metadata action）
+      - name: Generate simple tag
+        id: tag
+        run: |
+          # 为 Dependabot PR 生成简单标签
+          TAG="${{ env.DOCKER_IMAGE }}:dependabot-pr-${{ github.event.number }}"
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          echo "Generated tag: $TAG"
+
+      # 构建 Docker 镜像（仅构建，不推送）
+      - name: Build Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: false
+          tags: ${{ steps.tag.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            BUILD_DATE=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
+            VCS_REF=${{ github.sha }}
+
+      # Dependabot 专用构建总结
+      - name: Dependabot build summary
+        if: always()
+        run: |
+          if [ "${{ job.status }}" == "success" ]; then
+            echo "### 🤖 Dependabot Docker 构建成功 ✅" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "**依赖更新 PR #${{ github.event.number }}** 的 Docker 镜像构建验证通过。" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "✅ **构建状态**: 成功" >> $GITHUB_STEP_SUMMARY
+            echo "🔄 **更新类型**: 依赖包更新" >> $GITHUB_STEP_SUMMARY
+            echo "🏷️ **构建标签**: \`${{ steps.tag.outputs.tag }}\`" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "### 🤖 Dependabot Docker 构建失败 ❌" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "**依赖更新 PR #${{ github.event.number }}** 的 Docker 镜像构建失败。" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "❌ **构建状态**: 失败" >> $GITHUB_STEP_SUMMARY
+            echo "🔍 **建议**: 检查依赖更新是否引入了破坏性变更" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "---" >> $GITHUB_STEP_SUMMARY
+          echo "📋 **构建详情**:" >> $GITHUB_STEP_SUMMARY
+          echo "- **PR 分支**: \`${{ github.event.pull_request.head.ref }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **提交 SHA**: \`${{ github.event.pull_request.head.sha }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **构建时间**: $(date +'%Y-%m-%d %H:%M:%S %Z')" >> $GITHUB_STEP_SUMMARY
+          echo "- **触发用户**: @${{ github.actor }}" >> $GITHUB_STEP_SUMMARY
+
+      # 分析依赖更新信息
+      - name: Analyze dependency update
+        if: always()
+        run: |
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "---" >> $GITHUB_STEP_SUMMARY
+          echo "🔍 **依赖分析**:" >> $GITHUB_STEP_SUMMARY
+          echo "- **PR 标题**: ${{ github.event.pull_request.title }}" >> $GITHUB_STEP_SUMMARY
+          
+          # 检查是否是安全更新
+          if echo "${{ github.event.pull_request.title }}" | grep -i "security\|vulnerability\|CVE"; then
+            echo "- **更新类型**: 🔒 安全更新（建议优先合并）" >> $GITHUB_STEP_SUMMARY
+          elif echo "${{ github.event.pull_request.title }}" | grep -i "patch"; then
+            echo "- **更新类型**: 🔧 补丁更新（通常安全）" >> $GITHUB_STEP_SUMMARY
+          elif echo "${{ github.event.pull_request.title }}" | grep -i "minor"; then
+            echo "- **更新类型**: ⬆️ 小版本更新（需要测试）" >> $GITHUB_STEP_SUMMARY
+          elif echo "${{ github.event.pull_request.title }}" | grep -i "major"; then
+            echo "- **更新类型**: 🚀 大版本更新（需要仔细审查）" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "- **更新类型**: 📦 依赖更新" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "💡 **提示**: Dependabot PR 构建成功表示依赖更新不会破坏 Docker 镜像构建。合并前请确认应用功能正常。" 

@@ -1,7 +1,7 @@
 name: Docker Build and Push
 
 on:
-  # PR 提交或更新时触发
+  # PR 提交或更新时触发（排除 Dependabot）
   pull_request:
     branches: [main, master, develop]
     types: [opened, synchronize, reopened]
@@ -9,23 +9,25 @@ on:
   # 合并到主分支时触发
   push:
     branches: [main, master]
-    # 支持手动触发
+    
+  # 支持手动触发
   workflow_dispatch:
 
 env:
   # 使用 vars 而不是 secrets 来存储用户名（推荐做法）
   DOCKER_IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/ruiqi-waf
 
-# 添加权限设置，允许读取仓库内容
+# 权限设置
 permissions:
   contents: read
-  # 为 PR 评论添加写权限，但排除 Dependabot PR
   pull-requests: write
   issues: write
 
 jobs:
   docker-build:
     runs-on: ubuntu-latest
+    # 排除 Dependabot PR，它们有专门的工作流
+    if: github.actor != 'dependabot[bot]'
 
     steps:
       # 检出代码
@@ -45,27 +47,24 @@ jobs:
         if: github.event_name == 'push'
         uses: docker/login-action@v3
         with:
-          # 使用 vars 存储用户名，secrets 存储密码/令牌
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # 简化的 Docker 元数据生成（修复标签问题）
+      # Docker 元数据生成（普通 PR 和 push）
       - name: Docker meta
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.DOCKER_IMAGE }}
-          # 修复：为 PR 禁用所有可能产生问题的标签
           flavor: |
             latest=false
-            suffix=
           tags: |
-            # PR 标签 - 简单格式
-            type=ref,event=pr
+            # PR 标签
+            type=ref,event=pr,prefix=pr-
             # 分支标签（仅推送时）
             type=ref,event=branch,enable=${{ github.event_name == 'push' }}
-            # SHA 标签（仅推送时，避免 PR 时的问题）
-            type=sha,enable=${{ github.event_name == 'push' }}
+            # SHA 标签（仅推送时）
+            type=sha,prefix=sha-,format=short,enable=${{ github.event_name == 'push' }}
             # latest 标签（仅主分支推送时）
             type=raw,value=latest,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
@@ -135,14 +134,9 @@ jobs:
             echo "${{ steps.meta.outputs.tags }}" | sed 's/,/\n/g' | sed 's/^/- /' >> $GITHUB_STEP_SUMMARY
           fi
 
-      # PR 评论（排除 Dependabot PR 避免权限错误）
+      # PR 评论（普通 PR）
       - name: Comment PR
-        # 修复：明确排除 Dependabot，使用 continue-on-error
-        if: |
-          github.event_name == 'pull_request' && 
-          github.actor != 'dependabot[bot]' && 
-          always()
-        continue-on-error: true
+        if: github.event_name == 'pull_request' && always()
         uses: actions/github-script@v7
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -163,35 +157,30 @@ jobs:
 
             ${success ? '✅ 镜像构建验证通过，可以安全合并。' : '❌ 请检查构建日志并修复问题。'}`;
 
-            try {
-              // 查找并更新现有评论，或创建新评论
-              const { data: comments } = await github.rest.issues.listComments({
+            // 查找并更新现有评论，或创建新评论
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+
+            const botComment = comments.find(comment => 
+              comment.user.type === 'Bot' && 
+              comment.body.includes('Docker 构建')
+            );
+
+            if (botComment) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: botComment.id,
+                body: body
+              });
+            } else {
+              await github.rest.issues.createComment({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 issue_number: context.issue.number,
+                body: body
               });
-
-              const botComment = comments.find(comment => 
-                comment.user.type === 'Bot' && 
-                comment.body.includes('Docker 构建')
-              );
-
-              if (botComment) {
-                await github.rest.issues.updateComment({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  comment_id: botComment.id,
-                  body: body
-                });
-              } else {
-                await github.rest.issues.createComment({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  issue_number: context.issue.number,
-                  body: body
-                });
-              }
-            } catch (error) {
-              console.log('无法发表评论:', error.message);
-              // 不抛出错误，让工作流继续
             }
