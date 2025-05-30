@@ -16,10 +16,11 @@ env:
   # 使用 vars 而不是 secrets 来存储用户名（推荐做法）
   DOCKER_IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/ruiqi-waf
 
-# 添加权限设置，允许读取仓库内容和写入PR评论
+# 添加权限设置，允许读取仓库内容
 permissions:
   contents: read
-  pull-requests: write
+  # 对于 Dependabot PR，不授予 pull-requests: write 权限以避免权限错误
+  pull-requests: read
 
 jobs:
   docker-build:
@@ -47,7 +48,7 @@ jobs:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # 生成 Docker 元数据（修复语法错误）
+      # 生成 Docker 元数据（修复标签格式错误）
       - name: Docker meta
         id: meta
         uses: docker/metadata-action@v5
@@ -63,10 +64,8 @@ jobs:
             type=sha,prefix=sha-,format=short,enable=${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') }}
             # 当推送到主分支时，添加 latest 标签
             type=raw,value=latest,enable=${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') }}
-            # 语义化版本（当打 tag 时）
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
+          flavor: |
+            latest=false
 
       # 构建 Docker 镜像（PR 时仅构建，不推送）
       - name: Build Docker image
@@ -122,9 +121,9 @@ jobs:
             echo "🏷️ **构建的标签**: \`${{ steps.meta.outputs.tags }}\`" >> $GITHUB_STEP_SUMMARY
           fi
 
-      # PR 评论（修复权限问题）
+      # PR 评论（仅对非 Dependabot PR）
       - name: Comment PR
-        if: github.event_name == 'pull_request' && always()
+        if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' && always()
         uses: actions/github-script@v7
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -172,3 +171,23 @@ jobs:
                 body: body
               });
             }
+
+      # Dependabot PR 专用通知
+      - name: Dependabot PR notification
+        if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' && always()
+        run: |
+          echo "### Dependabot PR 构建完成 🤖" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ job.status }}" == "success" ]; then
+            echo "✅ **Dependabot PR 构建成功**" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "依赖更新构建验证通过，可以安全合并。" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ **Dependabot PR 构建失败**" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "请检查构建日志并修复问题。" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- **PR**: #${{ github.event.pull_request.number }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **分支**: \`${{ github.event.pull_request.head.ref }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **构建时间**: $(date +'%Y-%m-%d %H:%M:%S %Z')" >> $GITHUB_STEP_SUMMARY
