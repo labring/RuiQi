@@ -1,5 +1,5 @@
 # 构建产物
-server
+ruiqi-waf
 *.exe
 *.exe~
 *.dll
