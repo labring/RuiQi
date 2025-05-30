@@ -59,9 +59,9 @@ jobs:
             latest=false
           tags: |
             type=ref,event=pr,prefix=pr-
-            type=ref,event=branch
-            type=sha,prefix=sha-,format=short
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch,enable=${{ github.event_name == 'push' }}
+            type=sha,prefix=sha-,format=short,enable=${{ github.event_name == 'push' }}
+            type=raw,value=latest,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
       # 构建 Docker 镜像（PR 时仅构建，不推送）
       - name: Build Docker image
