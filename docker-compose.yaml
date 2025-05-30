@@ -21,12 +21,12 @@ services:
     # 可选：添加命令行参数
     # command: --wiredTigerCacheSizeGB 1.5
 
-  # Simple WAF 服务
-  simple-waf:
+  # RuiQi WAF 服务
+  RuiQi:
     build:
       context: .
       dockerfile: dockerfile
-    container_name: simple-waf
+    container_name: RuiQi
     restart: always
     depends_on:
       - mongodb
@@ -43,7 +43,7 @@ services:
       - "80:80"
       - "8404:8404"
     volumes:
-      - simple_waf_data:/app/data
+      - ruiqi_data:/app/data
     networks:
       - waf-network
 
