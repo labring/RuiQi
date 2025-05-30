@@ -32,18 +32,8 @@ COPY --from=frontend-builder /app/dist ./server/public/dist
 RUN go work use ./coraza-spoa ./pkg ./server
 RUN cd server && go build -o ../ruiqi-waf main.go
 
-# 阶段3: 最终镜像 - 使用Ubuntu 24.04并安装HAProxy 3.0
-FROM ubuntu:24.04
-# 避免交互式前端
-ENV DEBIAN_FRONTEND=noninteractive
-# 安装HAProxy 3.0
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends software-properties-common ca-certificates && \
-    add-apt-repository -y ppa:vbernat/haproxy-3.0 && \
-    apt-get update && \
-    apt-get install -y haproxy=3.0.* && \
-    apt-get clean && \
-    rm -rf /var/lib/apt/lists/*
+# 阶段3: 最终镜像 - 使用官方 HAProxy 3.0.10 镜像
+FROM haproxy:3.0.10
 # 创建必要的目录
 WORKDIR /app
 # 从构建器复制Go二进制文件
@@ -59,6 +49,8 @@ COPY --from=backend-builder /build/geo-ip/ /root/ruiqi-waf/geo-ip/
 RUN chmod +x /app/ruiqi-waf
 # 设置环境变量
 ENV GIN_MODE=release
+# 确保以 root 用户运行（覆盖基础镜像的 USER haproxy 设置）
+USER root
 # 暴露端口
 EXPOSE 2333
 # 运行应用
