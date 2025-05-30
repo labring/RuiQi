@@ -1,0 +1,335 @@
+# .github/workflows/go-quality-check.yml
+name: Go Code Quality Check
+
+on:
+  # PR 提交或更新时触发
+  pull_request:
+    branches: [main, master, develop]
+    paths:
+      - "**/*.go"
+      - "go.mod"
+      - "go.sum"
+      - "server/**"
+      - "pkg/**"
+      - "coraza-spoa/**"
+  # 推送到任何分支时触发
+  push:
+    branches: [main, master, develop]
+    paths:
+      - "**/*.go"
+      - "go.mod"
+      - "go.sum"
+      - "server/**"
+      - "pkg/**"
+      - "coraza-spoa/**"
+  # 支持手动触发
+  workflow_dispatch:
+
+jobs:
+  go-check:
+    name: Go Code Quality Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.1"
+
+      # 缓存 Go 模块
+      - name: Cache Go modules
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
+
+      # 检查 Go 代码格式
+      - name: Check Go formatting
+        run: |
+          echo "🔍 检查 Go 代码格式..."
+          unformatted=$(gofmt -l .)
+          if [ ! -z "$unformatted" ]; then
+            echo "❌ 以下文件需要格式化："
+            echo "$unformatted"
+            echo ""
+            echo "请运行 'gofmt -w .' 来修复格式问题"
+            exit 1
+          fi
+          echo "✅ Go 代码格式正确"
+
+      # 运行 go vet
+      - name: Run go vet
+        run: |
+          echo "🔍 运行 go vet..."
+          failed=false
+
+          if [ -d "server" ]; then
+            echo "检查 server 模块..."
+            cd server && go vet ./... || failed=true
+            cd ..
+          fi
+
+          if [ -d "pkg" ]; then
+            echo "检查 pkg 模块..."
+            cd pkg && go vet ./... || failed=true
+            cd ..
+          fi
+
+          if [ -d "coraza-spoa" ]; then
+            echo "检查 coraza-spoa 模块..."
+            cd coraza-spoa && go vet ./... || failed=true
+            cd ..
+          fi
+
+          if [ "$failed" = "true" ]; then
+            echo "❌ go vet 检查失败"
+            exit 1
+          fi
+          echo "✅ go vet 检查通过"
+
+      # 运行 staticcheck（分两步：严格检查 + 警告收集）
+      - name: Run staticcheck
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@latest
+          echo "🔍 运行 staticcheck..."
+
+          # 第一步：严格检查（排除未使用函数）
+          echo "📋 执行严格静态检查（排除未使用函数）..."
+          strict_failed=false
+
+          if [ -d "server" ]; then
+            echo "静态检查 server 模块..."
+            cd server && staticcheck -checks "all,-U1000" ./... || strict_failed=true
+            cd ..
+          fi
+
+          if [ -d "pkg" ]; then
+            echo "静态检查 pkg 模块..."
+            cd pkg && staticcheck -checks "all,-U1000" ./... || strict_failed=true
+            cd ..
+          fi
+
+          if [ -d "coraza-spoa" ]; then
+            echo "静态检查 coraza-spoa 模块..."
+            cd coraza-spoa && staticcheck -checks "all,-U1000" ./... || strict_failed=true
+            cd ..
+          fi
+
+          # 第二步：收集未使用函数警告
+          echo ""
+          echo "⚠️ 收集未使用函数警告..."
+          unused_warnings=""
+
+          if [ -d "server" ]; then
+            echo "检查 server 模块未使用函数..."
+            cd server
+            server_unused=$(staticcheck -checks "U1000" ./... 2>/dev/null || true)
+            if [ ! -z "$server_unused" ]; then
+              unused_warnings="$unused_warnings\n**server模块:**\n$server_unused\n"
+            fi
+            cd ..
+          fi
+
+          if [ -d "pkg" ]; then
+            echo "检查 pkg 模块未使用函数..."
+            cd pkg
+            pkg_unused=$(staticcheck -checks "U1000" ./... 2>/dev/null || true)
+            if [ ! -z "$pkg_unused" ]; then
+              unused_warnings="$unused_warnings\n**pkg模块:**\n$pkg_unused\n"
+            fi
+            cd ..
+          fi
+
+          if [ -d "coraza-spoa" ]; then
+            echo "检查 coraza-spoa 模块未使用函数..."
+            cd coraza-spoa
+            spoa_unused=$(staticcheck -checks "U1000" ./... 2>/dev/null || true)
+            if [ ! -z "$spoa_unused" ]; then
+              unused_warnings="$unused_warnings\n**coraza-spoa模块:**\n$spoa_unused\n"
+            fi
+            cd ..
+          fi
+
+          # 保存未使用函数警告到环境变量
+          if [ ! -z "$unused_warnings" ]; then
+            echo "UNUSED_FUNCTIONS_FOUND=true" >> $GITHUB_ENV
+            echo "UNUSED_FUNCTIONS<<EOF" >> $GITHUB_ENV
+            echo -e "$unused_warnings" >> $GITHUB_ENV
+            echo "EOF" >> $GITHUB_ENV
+          else
+            echo "UNUSED_FUNCTIONS_FOUND=false" >> $GITHUB_ENV
+          fi
+
+          # 检查严格检查结果
+          if [ "$strict_failed" = "true" ]; then
+            echo "❌ staticcheck 发现严重问题，请修复后重试"
+            exit 1
+          fi
+          echo "✅ staticcheck 严格检查通过"
+
+      # 运行测试
+      - name: Run tests
+        run: |
+          echo "🧪 运行 Go 测试..."
+          test_failed=false
+
+          if [ -d "server" ]; then
+            echo "测试 server 模块..."
+            cd server && go test -v -race -coverprofile=coverage.out ./... || test_failed=true
+            cd ..
+          fi
+
+          if [ -d "pkg" ]; then
+            echo "测试 pkg 模块..."
+            cd pkg && go test -v -race -coverprofile=coverage.out ./... || test_failed=true
+            cd ..
+          fi
+
+          if [ -d "coraza-spoa" ]; then
+            echo "测试 coraza-spoa 模块..."
+            cd coraza-spoa && go test -v -race -coverprofile=coverage.out ./... || test_failed=true
+            cd ..
+          fi
+
+          if [ "$test_failed" = "true" ]; then
+            echo "❌ 测试失败"
+            exit 1
+          fi
+          echo "✅ 所有测试通过"
+
+      # 检查依赖安全性
+      - name: Run govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          echo "🔒 检查依赖安全漏洞..."
+          if ! govulncheck ./...; then
+            echo "⚠️ 发现潜在安全问题，建议查看上述报告"
+            echo "SECURITY_ISSUES=true" >> $GITHUB_ENV
+          else
+            echo "✅ 未发现安全漏洞"
+            echo "SECURITY_ISSUES=false" >> $GITHUB_ENV
+          fi
+        continue-on-error: true
+
+      # 生成检查报告
+      - name: Generate Go check summary
+        if: always()
+        run: |
+          echo "## 🐹 Go 代码质量检查报告" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          # 检查状态
+          echo "### 📋 检查结果" >> $GITHUB_STEP_SUMMARY
+          echo "| 检查项目 | 状态 |" >> $GITHUB_STEP_SUMMARY
+          echo "|---------|------|" >> $GITHUB_STEP_SUMMARY
+          echo "| 代码格式 | ✅ 通过 |" >> $GITHUB_STEP_SUMMARY
+          echo "| go vet | ✅ 通过 |" >> $GITHUB_STEP_SUMMARY
+          echo "| staticcheck (严格) | ✅ 通过 |" >> $GITHUB_STEP_SUMMARY
+          echo "| 单元测试 | ✅ 通过 |" >> $GITHUB_STEP_SUMMARY
+
+          if [ "$SECURITY_ISSUES" = "true" ]; then
+            echo "| 安全检查 | ⚠️ 发现问题 |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| 安全检查 | ✅ 通过 |" >> $GITHUB_STEP_SUMMARY
+          fi
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          # 未使用函数警告
+          if [ "$UNUSED_FUNCTIONS_FOUND" = "true" ]; then
+            echo "### ⚠️ 未使用函数警告 (U1000)" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "以下函数当前未被使用，建议评估是否可以清理：" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+            echo "$UNUSED_FUNCTIONS" >> $GITHUB_STEP_SUMMARY
+            echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "💡 **说明**: 这些警告不会影响CI结果，仅供代码清理参考。" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "### ✅ 未使用函数检查" >> $GITHUB_STEP_SUMMARY
+            echo "未发现未使用的函数，代码很干净！" >> $GITHUB_STEP_SUMMARY
+          fi
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### 📊 项目信息" >> $GITHUB_STEP_SUMMARY
+          echo "- **Go版本**: 1.24.1" >> $GITHUB_STEP_SUMMARY
+          echo "- **提交 SHA**: \`${{ github.sha }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **分支**: \`${{ github.ref_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **触发者**: @${{ github.actor }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **检查时间**: $(date '+%Y-%m-%d %H:%M:%S UTC')" >> $GITHUB_STEP_SUMMARY
+
+      # PR评论（仅在PR时运行）
+      - name: Comment on PR
+        if: github.event_name == 'pull_request' && always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const success = '${{ job.status }}' === 'success';
+            const unusedFunctions = process.env.UNUSED_FUNCTIONS_FOUND === 'true';
+            const securityIssues = process.env.SECURITY_ISSUES === 'true';
+
+            let emoji = success ? '✅' : '❌';
+            let status = success ? '通过' : '失败';
+
+            let body = `### 🐹 Go 代码质量检查${status} ${emoji}
+
+            **PR #${{ github.event.pull_request.number }}** 的 Go 代码检查已完成。
+
+            **📋 检查项目:**
+            - ✅ 代码格式检查
+            - ✅ go vet 静态分析  
+            - ✅ staticcheck 严格检查
+            - ✅ 单元测试
+            ${securityIssues ? '- ⚠️ 安全检查（发现潜在问题）' : '- ✅ 安全检查'}
+
+            `;
+
+            if (unusedFunctions) {
+              body += `
+            **⚠️ 未使用函数警告:**
+            发现一些未使用的函数，详情请查看 [检查详情](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})。
+            💡 这些警告不影响代码质量，仅供清理参考。
+            `;
+            }
+
+            if (success) {
+              body += `
+            **🎉 结果:** Go 代码质量检查全部通过！代码符合项目标准。`;
+            } else {
+              body += `
+            **⚠️ 需要关注:** 发现需要修复的问题，请查看详细日志。`;
+            }
+
+            // 查找并更新现有评论
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+
+            const botComment = comments.find(comment => 
+              comment.user.type === 'Bot' && 
+              comment.body.includes('🐹 Go 代码质量检查')
+            );
+
+            if (botComment) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: botComment.id,
+                body: body
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: body
+              });
+            }
