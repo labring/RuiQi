@@ -34,6 +34,8 @@ RUN cd server && go build -o ../ruiqi-waf main.go
 
 # 阶段3: 最终镜像 - 使用官方 HAProxy 3.0.10 镜像
 FROM haproxy:3.0.10
+# 立即切换到 root 用户（覆盖基础镜像的设置）
+USER root
 # 创建必要的目录
 WORKDIR /app
 # 从构建器复制Go二进制文件
@@ -49,8 +51,8 @@ COPY --from=backend-builder /build/geo-ip/ /root/ruiqi-waf/geo-ip/
 RUN chmod +x /app/ruiqi-waf
 # 设置环境变量
 ENV GIN_MODE=release
-# 确保以 root 用户运行（覆盖基础镜像的 USER haproxy 设置）
-USER root
+# 重置 ENTRYPOINT（覆盖基础镜像的 docker-entrypoint.sh）
+ENTRYPOINT []
 # 暴露端口
 EXPOSE 2333
 # 运行应用
