@@ -19,8 +19,9 @@ env:
 # 添加权限设置，允许读取仓库内容
 permissions:
   contents: read
-  # 对于 Dependabot PR，不授予 pull-requests: write 权限以避免权限错误
-  pull-requests: read
+  # 为 PR 评论添加写权限，但排除 Dependabot PR
+  pull-requests: write
+  issues: write
 
 jobs:
   docker-build:
@@ -55,12 +56,11 @@ jobs:
         with:
           images: ${{ env.DOCKER_IMAGE }}
           tags: |
-            # PR 时使用 pr-编号
-            type=ref,event=pr
-            # 分支名称  
-            type=ref,event=branch
-            # Git 短 SHA（根据事件类型添加不同前缀）
-            type=sha,prefix=pr-${{ github.event.number }}-,format=short,enable=${{ github.event_name == 'pull_request' }}
+            # PR 时使用 pr-编号 标签
+            type=raw,value=pr-${{ github.event.number }},enable=${{ github.event_name == 'pull_request' && github.event.number != '' }}
+            # 分支名称（只对 push 事件）
+            type=ref,event=branch,enable=${{ github.event_name == 'push' }}
+            # Git 短 SHA（只对 push 到主分支时）
             type=sha,prefix=sha-,format=short,enable=${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') }}
             # 当推送到主分支时，添加 latest 标签
             type=raw,value=latest,enable=${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') }}
