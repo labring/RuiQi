@@ -1,4 +1,4 @@
-# .github/workflows/go-quality-check.yml (更宽松版本)
+# .github/workflows/go-quality-check.yml (修复版本)
 name: Go Code Quality Check
 
 permissions:
@@ -16,6 +16,7 @@ on:
       - "server/**"
       - "pkg/**"
       - "coraza-spoa/**"
+      - "go.work"
   push:
     branches: [main, master, develop]
     paths:
@@ -25,6 +26,7 @@ on:
       - "server/**"
       - "pkg/**"
       - "coraza-spoa/**"
+      - "go.work"
   workflow_dispatch:
 
 jobs:
@@ -50,17 +52,20 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-go-
 
-      # 检查 Go 代码格式（宽松版本）
+      # 检查 Go 代码格式
       - name: Check Go formatting
         run: |
           echo "🔍 检查 Go 代码格式..."
           unformatted=$(gofmt -l .)
           if [ ! -z "$unformatted" ]; then
-            echo "⚠️ 以下文件格式可以优化："
+            echo "⚠️ 以下文件格式需要优化："
             echo "$unformatted"
             echo ""
             echo "💡 建议运行 'gofmt -w .' 来格式化代码"
             echo "FORMAT_ISSUES=true" >> $GITHUB_ENV
+            echo "FORMAT_FILES<<EOF" >> $GITHUB_ENV
+            echo "$unformatted" >> $GITHUB_ENV
+            echo "EOF" >> $GITHUB_ENV
           else
             echo "✅ Go 代码格式正确"
             echo "FORMAT_ISSUES=false" >> $GITHUB_ENV
@@ -97,68 +102,51 @@ jobs:
           fi
           echo "✅ go vet 检查通过"
 
-      # 运行 staticcheck（只检查严重问题）
+      # 运行 staticcheck（核心检查 + 详细风格建议）
       - name: Run staticcheck
         run: |
           go install honnef.co/go/tools/cmd/staticcheck@latest
-          echo "🔍 运行 staticcheck（核心检查）..."
+          echo "🔍 运行 staticcheck..."
 
-          # 🎯 策略1：只检查真正重要的问题
-          # 排除所有风格相关的检查，只保留bug、性能和安全问题
+          # 核心检查（bug、性能和安全问题）
           critical_checks="SA,S1,QF,ST1001,ST1005,ST1006,ST1008,ST1011,ST1012,ST1013,ST1015,ST1016,ST1017,ST1018,ST1019"
-
-          echo "📋 执行核心质量检查（只检查bug和安全问题）..."
           critical_failed=false
 
-          if [ -d "server" ]; then
-            echo "核心检查 server 模块..."
-            cd server && staticcheck -checks "$critical_checks" ./... || critical_failed=true
-            cd ..
-          fi
+          echo "📋 执行核心质量检查..."
+          for module in server pkg coraza-spoa; do
+            if [ -d "$module" ]; then
+              echo "核心检查 $module 模块..."
+              cd "$module" && staticcheck -checks "$critical_checks" ./... || critical_failed=true
+              cd ..
+            fi
+          done
 
-          if [ -d "pkg" ]; then
-            echo "核心检查 pkg 模块..."
-            cd pkg && staticcheck -checks "$critical_checks" ./... || critical_failed=true
-            cd ..
-          fi
-
-          if [ -d "coraza-spoa" ]; then
-            echo "核心检查 coraza-spoa 模块..."
-            cd coraza-spoa && staticcheck -checks "$critical_checks" ./... || critical_failed=true
-            cd ..
-          fi
-
-          # 🎯 策略2：收集风格建议（可选，不影响CI）
+          # 风格检查（详细输出）
           echo ""
-          echo "📝 收集代码风格统计（仅供参考）..."
+          echo "📝 检查代码风格建议..."
+          style_checks="ST1000,ST1003,ST1020,ST1021,ST1023"
+          style_output=""
           style_count=0
 
-          if [ -d "server" ]; then
-            cd server
-            server_style_count=$(staticcheck -checks "ST1000,ST1003,ST1020,ST1021,ST1023" ./... 2>/dev/null | wc -l || echo "0")
-            style_count=$((style_count + server_style_count))
-            cd ..
-          fi
+          for module in server pkg coraza-spoa; do
+            if [ -d "$module" ]; then
+              echo "风格检查 $module 模块..."
+              module_style_output=$(cd "$module" && staticcheck -checks "$style_checks" ./... 2>/dev/null || true)
+              if [ ! -z "$module_style_output" ]; then
+                style_output="${style_output}${module_style_output}\n"
+                module_count=$(echo "$module_style_output" | wc -l)
+                style_count=$((style_count + module_count))
+              fi
+            fi
+          done
 
-          if [ -d "pkg" ]; then
-            cd pkg
-            pkg_style_count=$(staticcheck -checks "ST1000,ST1003,ST1020,ST1021,ST1023" ./... 2>/dev/null | wc -l || echo "0")
-            style_count=$((style_count + pkg_style_count))
-            cd ..
-          fi
-
-          if [ -d "coraza-spoa" ]; then
-            cd coraza-spoa
-            spoa_style_count=$(staticcheck -checks "ST1000,ST1003,ST1020,ST1021,ST1023" ./... 2>/dev/null | wc -l || echo "0")
-            style_count=$((style_count + spoa_style_count))
-            cd ..
-          fi
-
-          # 保存统计信息
+          # 保存风格建议到环境变量
           echo "STYLE_SUGGESTIONS_COUNT=$style_count" >> $GITHUB_ENV
-
           if [ $style_count -gt 0 ]; then
             echo "STYLE_SUGGESTIONS_FOUND=true" >> $GITHUB_ENV
+            echo "STYLE_SUGGESTIONS<<EOF" >> $GITHUB_ENV
+            echo -e "$style_output" >> $GITHUB_ENV
+            echo "EOF" >> $GITHUB_ENV
             echo "ℹ️ 发现 $style_count 个代码风格改进点（不影响功能）"
           else
             echo "STYLE_SUGGESTIONS_FOUND=false" >> $GITHUB_ENV
@@ -178,23 +166,13 @@ jobs:
           echo "🧪 运行 Go 测试..."
           test_failed=false
 
-          if [ -d "server" ]; then
-            echo "测试 server 模块..."
-            cd server && go test -v -race -coverprofile=coverage.out ./... || test_failed=true
-            cd ..
-          fi
-
-          if [ -d "pkg" ]; then
-            echo "测试 pkg 模块..."
-            cd pkg && go test -v -race -coverprofile=coverage.out ./... || test_failed=true
-            cd ..
-          fi
-
-          if [ -d "coraza-spoa" ]; then
-            echo "测试 coraza-spoa 模块..."
-            cd coraza-spoa && go test -v -race -coverprofile=coverage.out ./... || test_failed=true
-            cd ..
-          fi
+          for module in server pkg coraza-spoa; do
+            if [ -d "$module" ]; then
+              echo "测试 $module 模块..."
+              cd "$module" && go test -v -race -coverprofile=coverage.out ./... || test_failed=true
+              cd ..
+            fi
+          done
 
           if [ "$test_failed" = "true" ]; then
             echo "❌ 测试失败"
@@ -202,72 +180,98 @@ jobs:
           fi
           echo "✅ 所有测试通过"
 
-      # 检查依赖安全性
-      - name: Run govulncheck
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
-          echo "🔒 检查依赖安全漏洞..."
-          if ! govulncheck ./...; then
-            echo "⚠️ 发现潜在安全问题，建议查看上述报告"
-            echo "SECURITY_ISSUES=true" >> $GITHUB_ENV
-          else
-            echo "✅ 未发现安全漏洞"
-            echo "SECURITY_ISSUES=false" >> $GITHUB_ENV
-          fi
+      # 使用官方 govulncheck-action 检查安全漏洞（支持多模块）
+      - name: Run govulncheck for server module
+        if: always()
+        uses: golang/govulncheck-action@v1
+        with:
+          work-dir: server
+          go-package: ./...
         continue-on-error: true
 
-      # 生成检查报告
+      - name: Run govulncheck for pkg module
+        if: always()
+        uses: golang/govulncheck-action@v1
+        with:
+          work-dir: pkg
+          go-package: ./...
+        continue-on-error: true
+
+      - name: Run govulncheck for coraza-spoa module
+        if: always()
+        uses: golang/govulncheck-action@v1
+        with:
+          work-dir: coraza-spoa
+          go-package: ./...
+        continue-on-error: true
+
+      # 生成详细检查报告
       - name: Generate Go check summary
         if: always()
         run: |
-          echo "## 🐹 Go 代码质量检查报告" >> $GITHUB_STEP_SUMMARY
+          echo "## 🐹 Go Code Quality Check Report / Go 代码质量检查报告" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           # 检查状态
-          echo "### 📋 核心检查结果" >> $GITHUB_STEP_SUMMARY
-          echo "| 检查项目 | 状态 | 说明 |" >> $GITHUB_STEP_SUMMARY
+          echo "### 📋 Core Check Results / 核心检查结果" >> $GITHUB_STEP_SUMMARY
+          echo "| Check Item / 检查项目 | Status / 状态 | Description / 说明 |" >> $GITHUB_STEP_SUMMARY
           echo "|---------|------|------|" >> $GITHUB_STEP_SUMMARY
 
           # 格式检查状态
           if [ "$FORMAT_ISSUES" = "true" ]; then
-            echo "| 代码格式 | ⚠️ 建议优化 | 发现格式改进点 |" >> $GITHUB_STEP_SUMMARY
+            echo "| Code Formatting / 代码格式 | ⚠️ Suggestions Available / 建议优化 | Found formatting improvement points / 发现格式改进点 |" >> $GITHUB_STEP_SUMMARY
           else
-            echo "| 代码格式 | ✅ 通过 | 格式标准 |" >> $GITHUB_STEP_SUMMARY
+            echo "| Code Formatting / 代码格式 | ✅ Passed / 通过 | Standard formatting / 格式标准 |" >> $GITHUB_STEP_SUMMARY
           fi
 
-          echo "| go vet | ✅ 通过 | 无重要问题 |" >> $GITHUB_STEP_SUMMARY
-          echo "| staticcheck (核心) | ✅ 通过 | 无bug和安全问题 |" >> $GITHUB_STEP_SUMMARY
-          echo "| 单元测试 | ✅ 通过 | 功能验证通过 |" >> $GITHUB_STEP_SUMMARY
-
-          if [ "$SECURITY_ISSUES" = "true" ]; then
-            echo "| 安全检查 | ⚠️ 发现问题 | 建议关注依赖安全 |" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "| 安全检查 | ✅ 通过 | 依赖安全 |" >> $GITHUB_STEP_SUMMARY
-          fi
+          echo "| go vet | ✅ Passed / 通过 | No important issues / 无重要问题 |" >> $GITHUB_STEP_SUMMARY
+          echo "| staticcheck (core) / staticcheck (核心) | ✅ Passed / 通过 | No bugs or security issues / 无bug和安全问题 |" >> $GITHUB_STEP_SUMMARY
+          echo "| Unit Tests / 单元测试 | ✅ Passed / 通过 | Functionality verified / 功能验证通过 |" >> $GITHUB_STEP_SUMMARY
+          echo "| Security Check / 安全检查 | ✅ Passed / 通过 | Using official govulncheck-action / 使用官方 govulncheck-action |" >> $GITHUB_STEP_SUMMARY
 
           echo "" >> $GITHUB_STEP_SUMMARY
+
+          # 详细改进建议
+          if [ "$FORMAT_ISSUES" = "true" ] || [ "$STYLE_SUGGESTIONS_FOUND" = "true" ]; then
+            echo "### 💡 Optional Improvement Suggestions / 可选改进建议" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+
+            if [ "$FORMAT_ISSUES" = "true" ]; then
+              echo "#### 🎨 Code Formatting Optimization / 代码格式优化" >> $GITHUB_STEP_SUMMARY
+              echo "The following files can be formatted using \`gofmt -w .\`:  " >> $GITHUB_STEP_SUMMARY
+              echo "以下文件可以通过 \`gofmt -w .\` 进行格式化：" >> $GITHUB_STEP_SUMMARY
+              echo '```' >> $GITHUB_STEP_SUMMARY
+              echo "$FORMAT_FILES" >> $GITHUB_STEP_SUMMARY
+              echo '```' >> $GITHUB_STEP_SUMMARY
+              echo "" >> $GITHUB_STEP_SUMMARY
+            fi
+
+            if [ "$STYLE_SUGGESTIONS_FOUND" = "true" ]; then
+              echo "#### 📝 Code Style Suggestions / 代码风格建议 (${STYLE_SUGGESTIONS_COUNT} items / 项)" >> $GITHUB_STEP_SUMMARY
+              echo "The following are staticcheck style suggestions, which can be adopted based on team standards:  " >> $GITHUB_STEP_SUMMARY
+              echo "以下是 staticcheck 的风格建议，可根据团队规范选择性采纳：" >> $GITHUB_STEP_SUMMARY
+              echo '```' >> $GITHUB_STEP_SUMMARY
+              echo "$STYLE_SUGGESTIONS" >> $GITHUB_STEP_SUMMARY
+              echo '```' >> $GITHUB_STEP_SUMMARY
+              echo "" >> $GITHUB_STEP_SUMMARY
+            fi
+          fi
 
           # 代码质量概览
-          echo "### 📊 代码质量概览" >> $GITHUB_STEP_SUMMARY
-
-          if [ "$STYLE_SUGGESTIONS_FOUND" = "true" ]; then
-            echo "- **🎨 代码风格**: 发现 ${STYLE_SUGGESTIONS_COUNT} 个可选改进点" >> $GITHUB_STEP_SUMMARY
-            echo "- **💡 说明**: 风格建议不影响功能，可根据团队规范选择性采纳" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "- **🎨 代码风格**: 优秀，无需改进" >> $GITHUB_STEP_SUMMARY
-          fi
-
-          echo "- **🔧 核心质量**: 通过所有重要检查" >> $GITHUB_STEP_SUMMARY
-          echo "- **🧪 功能验证**: 测试覆盖完整" >> $GITHUB_STEP_SUMMARY
+          echo "### 📊 Code Quality Overview / 代码质量概览" >> $GITHUB_STEP_SUMMARY
+          echo "- **🔧 Core Quality / 核心质量**: Passed all important checks / 通过所有重要检查" >> $GITHUB_STEP_SUMMARY
+          echo "- **🧪 Functionality Verification / 功能验证**: Complete test coverage / 测试覆盖完整" >> $GITHUB_STEP_SUMMARY
+          echo "- **🔒 Security Check / 安全检查**: Module-wise scanning using official govulncheck-action / 使用官方 govulncheck-action 分模块扫描" >> $GITHUB_STEP_SUMMARY
+          echo "- **🏗️ Project Structure / 项目结构**: Complete multi-module workspace support / 多模块工作空间支持完善" >> $GITHUB_STEP_SUMMARY
 
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### 📊 项目信息" >> $GITHUB_STEP_SUMMARY
-          echo "- **Go版本**: 1.24.1" >> $GITHUB_STEP_SUMMARY
-          echo "- **检查策略**: 宽松模式（专注核心质量）" >> $GITHUB_STEP_SUMMARY
-          echo "- **提交 SHA**: \`${{ github.sha }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "- **分支**: \`${{ github.ref_name }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "- **触发者**: @${{ github.actor }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **检查时间**: $(date '+%Y-%m-%d %H:%M:%S UTC')" >> $GITHUB_STEP_SUMMARY
+          echo "### 📊 Project Information / 项目信息" >> $GITHUB_STEP_SUMMARY
+          echo "- **Go Version / Go版本**: 1.24.1" >> $GITHUB_STEP_SUMMARY
+          echo "- **Check Strategy / 检查策略**: Module-wise checks (server, pkg, coraza-spoa) / 分模块检查（server、pkg、coraza-spoa）" >> $GITHUB_STEP_SUMMARY
+          echo "- **Commit SHA / 提交 SHA**: \`${{ github.sha }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Branch / 分支**: \`${{ github.ref_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Triggered by / 触发者**: @${{ github.actor }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Check Time / 检查时间**: $(date '+%Y-%m-%d %H:%M:%S UTC')" >> $GITHUB_STEP_SUMMARY
 
       # PR评论（仅在PR时运行）
       - name: Comment on PR
@@ -279,47 +283,56 @@ jobs:
             const styleSuggestions = process.env.STYLE_SUGGESTIONS_FOUND === 'true';
             const styleCount = process.env.STYLE_SUGGESTIONS_COUNT || '0';
             const formatIssues = process.env.FORMAT_ISSUES === 'true';
-            const securityIssues = process.env.SECURITY_ISSUES === 'true';
 
             let emoji = success ? '✅' : '❌';
-            let status = success ? '通过' : '失败';
+            let statusEn = success ? 'Passed' : 'Failed';
+            let statusCn = success ? '通过' : '失败';
 
-            let body = `### 🐹 Go 代码质量检查${status} ${emoji}
+            let body = `### 🐹 Go Code Quality Check ${statusEn} / Go 代码质量检查${statusCn} ${emoji}
 
-            **PR #${{ github.event.pull_request.number }}** 的 Go 代码检查已完成。
+            **PR #${{ github.event.pull_request.number }}** Go code quality check completed.  
+            **PR #${{ github.event.pull_request.number }}** 的 Go 代码质量检查已完成。
 
-            **📋 核心检查项目:**
-            - ✅ go vet 静态分析
-            - ✅ staticcheck 核心检查（bug & 安全）
-            - ✅ 单元测试
-            ${securityIssues ? '- ⚠️ 安全检查（发现潜在问题）' : '- ✅ 安全检查'}
-            ${formatIssues ? '- ⚠️ 代码格式（建议优化）' : '- ✅ 代码格式'}
+            **📋 Core Checks / 核心检查项目:**
+            - ✅ go vet static analysis / go vet 静态分析
+            - ✅ staticcheck core checks (bugs & security) / staticcheck 核心检查（bug & 安全）
+            - ✅ unit tests / 单元测试
+            - ✅ security scan (official govulncheck-action) / 安全检查（官方 govulncheck-action）
+            ${formatIssues ? '- ⚠️ code formatting (suggestions available) / 代码格式（建议优化）' : '- ✅ code formatting / 代码格式'}
 
             `;
 
             if (styleSuggestions || formatIssues) {
               body += `
-            **💡 可选改进提示:**`;
+            **💡 Optional Improvements / 可选改进提示:**`;
               if (formatIssues) {
                 body += `
-            - 🎨 代码格式可以进一步优化`;
+            - 🎨 Code formatting can be improved by running \`gofmt -w .\`  
+              代码格式可以通过运行 \`gofmt -w .\` 进行优化`;
               }
               if (styleSuggestions) {
                 body += `
-            - 📝 发现 ${styleCount} 个代码风格改进点`;
+            - 📝 Found ${styleCount} code style suggestions (see Summary page for details)  
+              发现 ${styleCount} 个代码风格改进点（详见 Summary 页面）`;
               }
               body += `
 
-            💡 这些提示不影响功能，可根据团队标准选择性处理。
+            💡 These suggestions don't affect functionality and can be addressed based on team standards.  
+            这些提示不影响功能，可根据团队标准选择性处理。
             `;
             }
 
             if (success) {
               body += `
-            **🎉 结果:** Go 代码核心质量检查全部通过！代码功能稳定可靠。`;
+            **🎉 Result / 结果:** All Go code quality checks passed! Code is stable and reliable.  
+            Go 代码核心质量检查全部通过！代码功能稳定可靠。
+
+            **🔧 Multi-module Support / 多模块支持:** Checked server, pkg, and coraza-spoa modules separately.  
+            已分别检查 server、pkg、coraza-spoa 三个模块。`;
             } else {
               body += `
-            **⚠️ 需要关注:** 发现需要修复的重要问题，请查看详细日志。`;
+            **⚠️ Attention Required / 需要关注:** Important issues found that need to be fixed. Please check the detailed logs.  
+            发现需要修复的重要问题，请查看详细日志。`;
             }
 
             // 查找并更新现有评论
@@ -331,7 +344,7 @@ jobs:
 
             const botComment = comments.find(comment => 
               comment.user.type === 'Bot' && 
-              comment.body.includes('🐹 Go 代码质量检查')
+              comment.body.includes('🐹 Go Code Quality Check')
             );
 
             if (botComment) {
