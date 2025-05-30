@@ -1,0 +1,107 @@
+name: Release
+on:
+  push:
+    tags:
+      - "v*.*.*" # 匹配 v1.0.0 格式的标签
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # 需要创建 Release
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # 获取所有历史记录用于生成 changelog
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # 从 tag 中提取版本信息
+      - name: Get version
+        id: get_version
+        run: |
+          VERSION=${GITHUB_REF#refs/tags/}
+          echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
+          echo "VERSION_WITHOUT_V=${VERSION#v}" >> $GITHUB_OUTPUT
+
+      # 构建并推送多平台镜像
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          push: true
+          tags: |
+            ${{ vars.DOCKERHUB_USERNAME }}/ruiqi-waf:${{ steps.get_version.outputs.VERSION }}
+            ${{ vars.DOCKERHUB_USERNAME }}/ruiqi-waf:${{ steps.get_version.outputs.VERSION_WITHOUT_V }}
+            ${{ vars.DOCKERHUB_USERNAME }}/ruiqi-waf:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # 生成 changelog（基于提交历史）
+      - name: Generate changelog
+        id: changelog
+        run: |
+          # 获取上一个 tag
+          PREV_TAG=$(git describe --abbrev=0 --tags $(git rev-list --tags --skip=1 --max-count=1) 2>/dev/null || echo "")
+
+          if [ -z "$PREV_TAG" ]; then
+            echo "CHANGELOG=首次发布 🎉" >> $GITHUB_OUTPUT
+          else
+            # 生成变更日志
+            CHANGELOG=$(git log $PREV_TAG..${{ steps.get_version.outputs.VERSION }} --pretty=format:"- %s (%h)" --no-merges)
+            
+            # 将换行符转换为 %0A 用于 GitHub Actions
+            CHANGELOG="${CHANGELOG//'%'/'%25'}"
+            CHANGELOG="${CHANGELOG//$'\n'/'%0A'}"
+            CHANGELOG="${CHANGELOG//$'\r'/'%0D'}"
+            
+            echo "CHANGELOG<<EOF" >> $GITHUB_OUTPUT
+            echo "$CHANGELOG" >> $GITHUB_OUTPUT
+            echo "EOF" >> $GITHUB_OUTPUT
+          fi
+
+      # 创建 GitHub Release（使用现代替代方案）
+      - name: Create Release
+        uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ steps.get_version.outputs.VERSION }}
+          name: RuiQi WAF ${{ steps.get_version.outputs.VERSION }}
+          generateReleaseNotes: true
+          body: |
+            ## 🚀 RuiQi WAF ${{ steps.get_version.outputs.VERSION }} 发布
+
+            ### 📦 Docker 镜像
+
+            ```bash
+            # 拉取最新版本
+            docker pull ${{ vars.DOCKERHUB_USERNAME }}/ruiqi-waf:${{ steps.get_version.outputs.VERSION }}
+
+            # 或使用 latest 标签
+            docker pull ${{ vars.DOCKERHUB_USERNAME }}/ruiqi-waf:latest
+            ```
+
+            ### 📝 更新日志
+
+            ${{ steps.changelog.outputs.CHANGELOG }}
+
+            ### 🏗️ 支持的平台
+
+            - linux/amd64
+            - linux/arm64
+            - linux/arm/v7
+
+            ---
+
+            详细信息请查看[项目文档](https://github.com/${{ github.repository }})
+          draft: false
+          prerelease: false

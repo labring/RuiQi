@@ -1,6 +1,11 @@
 # .github/workflows/frontend-quality-check.yml
 name: Frontend Code Quality Check
 
+# 在这里明确声明所需的最小权限
+permissions:
+  contents: read # 读取代码
+  pull-requests: write # 在PR上评论
+  issues: write # 创建issue评论（PR实际上是特殊的issue）
 on:
   # PR 提交或更新时触发
   pull_request:
