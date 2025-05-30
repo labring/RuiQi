@@ -18,7 +18,10 @@ jobs:
   dependabot-docker-build:
     runs-on: ubuntu-latest
     # 只为 Dependabot PR 运行
-    if: github.actor == 'dependabot[bot]'
+    if: |
+      github.actor == 'dependabot[bot]' || 
+      github.actor == 'dependabot' ||
+      contains(github.event.pull_request.head.ref, 'dependabot/')
 
     steps:
       # 检出代码

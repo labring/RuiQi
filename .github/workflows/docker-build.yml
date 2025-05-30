@@ -27,7 +27,10 @@ jobs:
   docker-build:
     runs-on: ubuntu-latest
     # 排除 Dependabot PR，它们有专门的工作流
-    if: github.actor != 'dependabot[bot]'
+    if: |
+      github.actor != 'dependabot[bot]' && 
+      github.actor != 'dependabot' &&
+      !contains(github.event.pull_request.head.ref, 'dependabot/')
 
     steps:
       # 检出代码
@@ -59,14 +62,45 @@ jobs:
           flavor: |
             latest=false
           tags: |
-            # PR 标签
-            type=ref,event=pr,prefix=pr-
+            # PR 标签 - 确保格式正确
+            type=ref,event=pr,prefix=pr-,suffix=
             # 分支标签（仅推送时）
-            type=ref,event=branch,enable=${{ github.event_name == 'push' }}
+            type=ref,event=branch,enable=${{ github.event_name == 'push' }},suffix=
             # SHA 标签（仅推送时）
             type=sha,prefix=sha-,format=short,enable=${{ github.event_name == 'push' }}
+            # 原始 SHA 作为后备（推送时）
+            type=raw,value=sha-{{sha}},enable=${{ github.event_name == 'push' }}
             # latest 标签（仅主分支推送时）
             type=raw,value=latest,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          labels: |
+            org.opencontainers.image.title=RuiQi
+            org.opencontainers.image.description=A modern web application firewall (WAF) management system built on top of HAProxy and OWASP Coraza WAF with the Coraza SPOA integration. This system provides a comprehensive backend API for managing HAProxy configurations, Coraza WAF rules, and traffic inspection.
+            org.opencontainers.image.vendor=HUAHUAI23
+
+      # 验证生成的标签
+      - name: Validate tags
+        id: validate
+        run: |
+          echo "Generated tags: ${{ steps.meta.outputs.tags }}"
+          echo "Generated labels: ${{ steps.meta.outputs.labels }}"
+          
+          # 检查标签格式
+          TAGS="${{ steps.meta.outputs.tags }}"
+          if echo "$TAGS" | grep -q ":-"; then
+            echo "❌ Invalid tag format detected!"
+            echo "Invalid tags: $TAGS"
+            # 生成后备标签
+            if [ "${{ github.event_name }}" == "pull_request" ]; then
+              FALLBACK_TAG="${{ env.DOCKER_IMAGE }}:pr-${{ github.event.number }}-$(echo ${{ github.sha }} | cut -c1-7)"
+            else
+              FALLBACK_TAG="${{ env.DOCKER_IMAGE }}:sha-$(echo ${{ github.sha }} | cut -c1-7)"
+            fi
+            echo "Using fallback tag: $FALLBACK_TAG"
+            echo "tags=$FALLBACK_TAG" >> $GITHUB_OUTPUT
+          else
+            echo "✅ Tags format validation passed"
+            echo "tags=${{ steps.meta.outputs.tags }}" >> $GITHUB_OUTPUT
+          fi
 
       # 构建 Docker 镜像（PR 时仅构建，不推送）
       - name: Build Docker image
@@ -77,7 +111,7 @@ jobs:
           file: ./Dockerfile
           platforms: linux/amd64
           push: false
-          tags: ${{ steps.meta.outputs.tags }}
+          tags: ${{ steps.validate.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -94,7 +128,7 @@ jobs:
           file: ./Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          tags: ${{ steps.validate.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -123,7 +157,7 @@ jobs:
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "- **分支**: \`${{ github.event.pull_request.head.ref }}\`" >> $GITHUB_STEP_SUMMARY
             echo "- **提交**: \`${{ github.event.pull_request.head.sha }}\`" >> $GITHUB_STEP_SUMMARY
-            echo "- **构建标签**: \`${{ steps.meta.outputs.tags }}\`" >> $GITHUB_STEP_SUMMARY
+            echo "- **构建标签**: \`${{ steps.validate.outputs.tags }}\`" >> $GITHUB_STEP_SUMMARY
             echo "- **构建时间**: $(date +'%Y-%m-%d %H:%M:%S %Z')" >> $GITHUB_STEP_SUMMARY
           else
             echo "### 🚀 Docker 构建和推送完成" >> $GITHUB_STEP_SUMMARY
@@ -131,7 +165,7 @@ jobs:
             echo "📦 **镜像名称**: \`${{ env.DOCKER_IMAGE }}\`" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "🏷️ **推送的标签**:" >> $GITHUB_STEP_SUMMARY
-            echo "${{ steps.meta.outputs.tags }}" | sed 's/,/\n/g' | sed 's/^/- /' >> $GITHUB_STEP_SUMMARY
+            echo "${{ steps.validate.outputs.tags }}" | sed 's/,/\n/g' | sed 's/^/- /' >> $GITHUB_STEP_SUMMARY
           fi
 
       # PR 评论（普通 PR）
@@ -153,7 +187,7 @@ jobs:
             - **提交 SHA**: \`${{ github.event.pull_request.head.sha }}\`
             - **分支**: \`${{ github.event.pull_request.head.ref }}\`
             - **构建时间**: ${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}
-            - **镜像标签**: \`${{ steps.meta.outputs.tags }}\`
+            - **镜像标签**: \`${{ steps.validate.outputs.tags }}\`
 
             ${success ? '✅ 镜像构建验证通过，可以安全合并。' : '❌ 请检查构建日志并修复问题。'}`;
 
