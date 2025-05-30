@@ -1,11 +1,11 @@
 package router
 
 import (
-	"github.com/HUAHUAI23/simple-waf/server/controller"
-	"github.com/HUAHUAI23/simple-waf/server/middleware"
-	"github.com/HUAHUAI23/simple-waf/server/model"
-	"github.com/HUAHUAI23/simple-waf/server/repository"
-	"github.com/HUAHUAI23/simple-waf/server/service"
+	"github.com/HUAHUAI23/RuiQi/server/controller"
+	"github.com/HUAHUAI23/RuiQi/server/middleware"
+	"github.com/HUAHUAI23/RuiQi/server/model"
+	"github.com/HUAHUAI23/RuiQi/server/repository"
+	"github.com/HUAHUAI23/RuiQi/server/service"
 
 	"github.com/gin-gonic/gin"
 	"go.mongodb.org/mongo-driver/v2/mongo"
