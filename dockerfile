@@ -6,7 +6,7 @@ RUN npm install -g pnpm@10.6.5
 # 设置工作目录
 WORKDIR /app
 # 复制前端项目文件
-COPY server/web/ ./
+COPY web/ ./
 # 安装依赖并构建前端
 RUN pnpm install
 RUN pnpm build
@@ -27,7 +27,7 @@ COPY server/ ./server/
 COPY go.work ./
 COPY geo-ip/ ./geo-ip/
 # 复制前端构建产物到正确位置
-COPY --from=frontend-builder /app/dist ./server/web/dist
+COPY --from=frontend-builder /app/dist ./server/public/dist
 # 使用Go的工作区功能进行构建
 RUN go work use ./coraza-spoa ./pkg ./server
 RUN cd server && go build -o ../ruiqi-waf main.go
@@ -49,7 +49,7 @@ WORKDIR /app
 # 从构建器复制Go二进制文件
 COPY --from=backend-builder /build/ruiqi-waf .
 # 复制前端构建产物
-COPY --from=backend-builder /build/server/web/dist ./web/dist
+COPY --from=backend-builder /build/server/public/dist ./public/dist
 # 复制Swagger文档文件
 COPY --from=backend-builder /build/server/docs/ ./docs/
 # 创建root用户家目录下的ruiqi-waf目录并移动geo-ip文件夹进去
