@@ -47,7 +47,7 @@ jobs:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # 生成 Docker 元数据
+      # 生成 Docker 元数据（修复语法错误）
       - name: Docker meta
         id: meta
         uses: docker/metadata-action@v5
@@ -58,11 +58,11 @@ jobs:
             type=ref,event=pr
             # 分支名称  
             type=ref,event=branch
-            # Git 短 SHA（修复：为PR和分支分别设置不同的前缀）
-            type=sha,prefix=pr-${{ github.event.number }}-,format=short,enable={{is_pr}}
-            type=sha,prefix=sha-,format=short,enable={{is_default_branch}}
+            # Git 短 SHA（根据事件类型添加不同前缀）
+            type=sha,prefix=pr-${{ github.event.number }}-,format=short,enable=${{ github.event_name == 'pull_request' }}
+            type=sha,prefix=sha-,format=short,enable=${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') }}
             # 当推送到主分支时，添加 latest 标签
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest,enable=${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') }}
             # 语义化版本（当打 tag 时）
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -118,6 +118,8 @@ jobs:
             echo "**PR 构建成功** ✅" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "这是一个 PR 构建，镜像未被推送到 Docker Hub。" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "🏷️ **构建的标签**: \`${{ steps.meta.outputs.tags }}\`" >> $GITHUB_STEP_SUMMARY
           fi
 
       # PR 评论（修复权限问题）
