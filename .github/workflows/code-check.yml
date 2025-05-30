@@ -1,0 +1,196 @@
+name: Code Quality Check
+
+on:
+  # PR 提交或更新时触发
+  pull_request:
+    branches: [main, master, develop]
+  # 推送到任何分支时触发
+  push:
+    branches: [main, master, develop]
+  # 支持手动触发
+  workflow_dispatch:
+
+jobs:
+  go-check:
+    name: Go Code Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.1"
+
+      # 缓存 Go 模块
+      - name: Cache Go modules
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
+
+      # 检查 Go 代码格式
+      - name: Check Go formatting
+        run: |
+          echo "检查 Go 代码格式..."
+          unformatted=$(gofmt -l .)
+          if [ ! -z "$unformatted" ]; then
+            echo "❌ 以下文件需要格式化："
+            echo "$unformatted"
+            echo ""
+            echo "请运行 'gofmt -w .' 来修复格式问题"
+            exit 1
+          fi
+          echo "✅ Go 代码格式正确"
+
+      # 运行 go vet
+      - name: Run go vet
+        run: |
+          echo "运行 go vet..."
+          cd server && go vet ./... || exit 1
+          cd ../pkg && go vet ./... || exit 1
+          cd ../coraza-spoa && go vet ./... || exit 1
+          echo "✅ go vet 检查通过"
+
+      # 运行 staticcheck（可选但推荐）
+      - name: Run staticcheck
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@latest
+          echo "运行 staticcheck..."
+          cd server && staticcheck ./... || true
+          cd ../pkg && staticcheck ./... || true
+          cd ../coraza-spoa && staticcheck ./... || true
+
+      # 运行测试
+      - name: Run tests
+        run: |
+          echo "运行 Go 测试..."
+          cd server && go test -v -race -coverprofile=coverage.out ./...
+          cd ../pkg && go test -v -race -coverprofile=coverage.out ./...
+          cd ../coraza-spoa && go test -v -race -coverprofile=coverage.out ./...
+
+      # 检查依赖安全性
+      - name: Run govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          echo "检查依赖安全漏洞..."
+          govulncheck ./... || true
+
+  frontend-check:
+    name: Frontend Code Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "23.10.0"
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.6.5
+
+      # 缓存 pnpm 依赖
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: bash
+        run: |
+          echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install dependencies
+        run: |
+          cd web
+          pnpm install --frozen-lockfile
+
+      # 运行 ESLint（如果配置了）
+      - name: Run ESLint
+        run: |
+          cd web
+          if [ -f "package.json" ] && grep -q "\"lint\"" package.json; then
+            echo "运行 ESLint..."
+            pnpm lint || true
+          else
+            echo "⚠️ 未找到 lint 脚本，跳过 ESLint 检查"
+          fi
+
+      # 运行类型检查（如果是 TypeScript 项目）
+      - name: Run Type Check
+        run: |
+          cd web
+          if [ -f "tsconfig.json" ]; then
+            echo "运行 TypeScript 类型检查..."
+            pnpm tsc --noEmit || true
+          else
+            echo "ℹ️ 不是 TypeScript 项目，跳过类型检查"
+          fi
+
+      # 运行测试（如果配置了）
+      - name: Run tests
+        run: |
+          cd web
+          if [ -f "package.json" ] && grep -q "\"test\"" package.json; then
+            echo "运行前端测试..."
+            pnpm test --passWithNoTests || true
+          else
+            echo "⚠️ 未找到 test 脚本，跳过测试"
+          fi
+
+      # 检查构建是否成功
+      - name: Test build
+        run: |
+          cd web
+          echo "测试前端构建..."
+          pnpm build
+
+  # 汇总检查结果
+  summary:
+    name: Check Summary
+    needs: [go-check, frontend-check]
+    runs-on: ubuntu-latest
+    if: always()
+
+    steps:
+      - name: Check results
+        run: |
+          echo "### 代码质量检查汇总 📊" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          # Go 检查结果
+          if [ "${{ needs.go-check.result }}" == "success" ]; then
+            echo "✅ **Go 代码检查**: 通过" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ **Go 代码检查**: 失败" >> $GITHUB_STEP_SUMMARY
+          fi
+
+          # 前端检查结果
+          if [ "${{ needs.frontend-check.result }}" == "success" ]; then
+            echo "✅ **前端代码检查**: 通过" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ **前端代码检查**: 失败" >> $GITHUB_STEP_SUMMARY
+          fi
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**提交 SHA**: \`${{ github.sha }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**触发者**: @${{ github.actor }}" >> $GITHUB_STEP_SUMMARY
+          echo "**时间**: $(date '+%Y-%m-%d %H:%M:%S')" >> $GITHUB_STEP_SUMMARY
+
+          # 如果有任何检查失败，则退出码为 1
+          if [ "${{ needs.go-check.result }}" != "success" ] || [ "${{ needs.frontend-check.result }}" != "success" ]; then
+            exit 1
+          fi
