@@ -1,7 +1,7 @@
 name: Docker Build and Push
 
 on:
-  # PR 提交或更新时触发（排除 Dependabot）
+  # PR 提交或更新时触发
   pull_request:
     branches: [main, master, develop]
     types: [opened, synchronize, reopened]
@@ -9,43 +9,34 @@ on:
   # 合并到主分支时触发
   push:
     branches: [main, master]
-    
-  # 支持手动触发
+    # 支持手动触发
   workflow_dispatch:
 
 env:
   # 使用 vars 而不是 secrets 来存储用户名（推荐做法）
   DOCKER_IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/ruiqi-waf
 
-# 权限设置
 permissions:
   contents: read
-  pull-requests: write
-  issues: write
+  packages: write
+  attestations: write
+  id-token: write
+  pull-requests: write # 用于PR评论权限
 
 jobs:
-  docker-build:
+  docker:
     runs-on: ubuntu-latest
-    # 排除 Dependabot PR，它们有专门的工作流
-    if: |
-      github.actor != 'dependabot[bot]' && 
-      github.actor != 'dependabot' &&
-      !contains(github.event.pull_request.head.ref, 'dependabot/')
-
     steps:
-      # 检出代码
-      - name: Checkout code
+      - name: Checkout
         uses: actions/checkout@v4
 
-      # 设置 QEMU 用于多平台构建
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 
-      # 设置 Docker Buildx
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      # 登录 Docker Hub（仅在推送时）
+      # 登录Docker Hub（仅推送时）
       - name: Login to Docker Hub
         if: github.event_name == 'push'
         uses: docker/login-action@v3
@@ -53,145 +44,64 @@ jobs:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # Docker 元数据生成（普通 PR 和 push）
-      - name: Docker meta
+      # 登录GitHub Container Registry
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 生成标签
+      - name: Extract metadata
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.DOCKER_IMAGE }}
-          flavor: |
-            latest=false
+          images: |
+            ${{ env.DOCKER_IMAGE }}
+            ghcr.io/${{ github.repository }}
           tags: |
-            # PR 标签 - 确保格式正确
-            type=ref,event=pr,prefix=pr-,suffix=
-            # 分支标签（仅推送时）
-            type=ref,event=branch,enable=${{ github.event_name == 'push' }},suffix=
-            # SHA 标签（仅推送时）
-            type=sha,prefix=sha-,format=short,enable=${{ github.event_name == 'push' }}
-            # 原始 SHA 作为后备（推送时）
-            type=raw,value=sha-{{sha}},enable=${{ github.event_name == 'push' }}
-            # latest 标签（仅主分支推送时）
-            type=raw,value=latest,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-          labels: |
-            org.opencontainers.image.title=RuiQi
-            org.opencontainers.image.description=A modern web application firewall (WAF) management system built on top of HAProxy and OWASP Coraza WAF with the Coraza SPOA integration. This system provides a comprehensive backend API for managing HAProxy configurations, Coraza WAF rules, and traffic inspection.
-            org.opencontainers.image.vendor=HUAHUAI23
+            type=ref,event=pr
+            type=ref,event=branch
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
 
-      # 验证生成的标签
-      - name: Validate tags
-        id: validate
+      # 修改Dockerfile支持多平台（简单方式）
+      - name: Prepare multi-platform Dockerfile
         run: |
-          echo "Generated tags: ${{ steps.meta.outputs.tags }}"
-          echo "Generated labels: ${{ steps.meta.outputs.labels }}"
-          
-          # 检查标签格式
-          TAGS="${{ steps.meta.outputs.tags }}"
-          if echo "$TAGS" | grep -q ":-"; then
-            echo "❌ Invalid tag format detected!"
-            echo "Invalid tags: $TAGS"
-            # 生成后备标签
-            if [ "${{ github.event_name }}" == "pull_request" ]; then
-              FALLBACK_TAG="${{ env.DOCKER_IMAGE }}:pr-${{ github.event.number }}-$(echo ${{ github.sha }} | cut -c1-7)"
-            else
-              FALLBACK_TAG="${{ env.DOCKER_IMAGE }}:sha-$(echo ${{ github.sha }} | cut -c1-7)"
-            fi
-            echo "Using fallback tag: $FALLBACK_TAG"
-            echo "tags=$FALLBACK_TAG" >> $GITHUB_OUTPUT
-          else
-            echo "✅ Tags format validation passed"
-            echo "tags=${{ steps.meta.outputs.tags }}" >> $GITHUB_OUTPUT
-          fi
+          # 创建支持多平台的Dockerfile
+          sed 's/GOOS=linux/GOOS=$TARGETOS/g; s/GOARCH=amd64/GOARCH=$TARGETARCH/g' Dockerfile > Dockerfile.multiarch
 
-      # 构建 Docker 镜像（PR 时仅构建，不推送）
-      - name: Build Docker image
-        if: github.event_name == 'pull_request'
+      # 构建镜像
+      - name: Build and push
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: ./Dockerfile
-          platforms: linux/amd64
-          push: false
-          tags: ${{ steps.validate.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-          build-args: |
-            BUILD_DATE=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.created'] }}
-            VCS_REF=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.revision'] }}
-
-      # 构建并推送 Docker 镜像（合并时）
-      - name: Build and push Docker image
-        if: github.event_name == 'push'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: ./Dockerfile
+          file: ./Dockerfile.multiarch
           platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.validate.outputs.tags }}
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-          build-args: |
-            BUILD_DATE=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.created'] }}
-            VCS_REF=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.revision'] }}
 
-      # 输出构建信息
-      - name: Build summary
-        if: always()
-        run: |
-          if [ "${{ github.event_name }}" == "pull_request" ]; then
-            if [ "${{ job.status }}" == "success" ]; then
-              echo "### 🎉 Docker 构建成功" >> $GITHUB_STEP_SUMMARY
-              echo "" >> $GITHUB_STEP_SUMMARY
-              echo "**PR #${{ github.event.pull_request.number }}** 的 Docker 镜像构建已完成。" >> $GITHUB_STEP_SUMMARY
-              echo "" >> $GITHUB_STEP_SUMMARY
-              echo "✅ 镜像构建验证通过，可以安全合并。" >> $GITHUB_STEP_SUMMARY
-            else
-              echo "### ❌ Docker 构建失败" >> $GITHUB_STEP_SUMMARY
-              echo "" >> $GITHUB_STEP_SUMMARY
-              echo "**PR #${{ github.event.pull_request.number }}** 的 Docker 镜像构建失败。" >> $GITHUB_STEP_SUMMARY
-              echo "" >> $GITHUB_STEP_SUMMARY
-              echo "❌ 请检查构建日志并修复问题。" >> $GITHUB_STEP_SUMMARY
-            fi
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "- **分支**: \`${{ github.event.pull_request.head.ref }}\`" >> $GITHUB_STEP_SUMMARY
-            echo "- **提交**: \`${{ github.event.pull_request.head.sha }}\`" >> $GITHUB_STEP_SUMMARY
-            echo "- **构建标签**: \`${{ steps.validate.outputs.tags }}\`" >> $GITHUB_STEP_SUMMARY
-            echo "- **构建时间**: $(date +'%Y-%m-%d %H:%M:%S %Z')" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "### 🚀 Docker 构建和推送完成" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "📦 **镜像名称**: \`${{ env.DOCKER_IMAGE }}\`" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "🏷️ **推送的标签**:" >> $GITHUB_STEP_SUMMARY
-            echo "${{ steps.validate.outputs.tags }}" | sed 's/,/\n/g' | sed 's/^/- /' >> $GITHUB_STEP_SUMMARY
-          fi
-
-      # PR 评论（普通 PR）
+      # PR评论
       - name: Comment PR
-        if: github.event_name == 'pull_request' && always()
+        if: github.event_name == 'pull_request'
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const success = '${{ job.status }}' === 'success';
-            const emoji = success ? '✅' : '❌';
-            const status = success ? '成功' : '失败';
+            const status = '${{ job.status }}' === 'success' ? '✅ 成功' : '❌ 失败';
+            const body = `### 🐳 Docker 构建${status}
 
-            const body = `### Docker 构建${status} ${emoji}
+            **多平台镜像构建完成**
+            - 支持平台: \`linux/amd64\`, \`linux/arm64\`
+            - 构建状态: ${status}
+            - 提交: \`${{ github.event.pull_request.head.sha }}\`
 
-            **PR #${{ github.event.pull_request.number }}** 的 Docker 镜像构建已完成。
+            ${status.includes('成功') ? '✅ 可以安全合并' : '❌ 请检查构建日志'}`;
 
-            - **构建状态**: ${status}
-            - **提交 SHA**: \`${{ github.event.pull_request.head.sha }}\`
-            - **分支**: \`${{ github.event.pull_request.head.ref }}\`
-            - **构建时间**: ${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}
-            - **镜像标签**: \`${{ steps.validate.outputs.tags }}\`
-
-            ${success ? '✅ 镜像构建验证通过，可以安全合并。' : '❌ 请检查构建日志并修复问题。'}`;
-
-            // 查找并更新现有评论，或创建新评论
+            // 查找现有评论并更新
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -199,8 +109,7 @@ jobs:
             });
 
             const botComment = comments.find(comment => 
-              comment.user.type === 'Bot' && 
-              comment.body.includes('Docker 构建')
+              comment.user.type === 'Bot' && comment.body.includes('Docker 构建')
             );
 
             if (botComment) {
@@ -218,3 +127,45 @@ jobs:
                 body: body
               });
             }
+
+  # 安全扫描
+  security-scan:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    needs: [docker]
+    permissions:
+      security-events: write
+    steps:
+      # 等待多平台清单创建完成
+      - name: Wait for manifest creation
+        run: sleep 30
+
+      # 登录到容器仓库
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # 使用 Trivy 进行安全扫描
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: "${{ env.DOCKER_IMAGE }}:latest"
+          format: "sarif"
+          output: "trivy-results.sarif"
+
+      # 上传扫描结果到 GitHub Security
+      - name: Upload Trivy scan results to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: "trivy-results.sarif"
+
+      # 安全扫描摘要
+      - name: Security scan summary
+        run: |
+          echo "### 🔒 安全扫描完成" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "✅ Trivy 安全扫描已完成并上传到 GitHub Security 标签页" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "📊 扫描结果已集成到仓库的安全监控中" >> $GITHUB_STEP_SUMMARY
