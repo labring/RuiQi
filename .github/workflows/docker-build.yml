@@ -16,6 +16,11 @@ env:
   # 使用 vars 而不是 secrets 来存储用户名（推荐做法）
   DOCKER_IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/ruiqi-waf
 
+# 添加权限设置，允许读取仓库内容和写入PR评论
+permissions:
+  contents: read
+  pull-requests: write
+
 jobs:
   docker-build:
     runs-on: ubuntu-latest
@@ -53,8 +58,9 @@ jobs:
             type=ref,event=pr
             # 分支名称  
             type=ref,event=branch
-            # Git 短 SHA
-            type=sha,prefix={{branch}}-,format=short
+            # Git 短 SHA（修复：为PR和分支分别设置不同的前缀）
+            type=sha,prefix=pr-${{ github.event.number }}-,format=short,enable={{is_pr}}
+            type=sha,prefix=sha-,format=short,enable={{is_default_branch}}
             # 当推送到主分支时，添加 latest 标签
             type=raw,value=latest,enable={{is_default_branch}}
             # 语义化版本（当打 tag 时）
@@ -114,11 +120,12 @@ jobs:
             echo "这是一个 PR 构建，镜像未被推送到 Docker Hub。" >> $GITHUB_STEP_SUMMARY
           fi
 
-      # PR 评论
+      # PR 评论（修复权限问题）
       - name: Comment PR
         if: github.event_name == 'pull_request' && always()
         uses: actions/github-script@v7
         with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const success = '${{ job.status }}' === 'success';
             const emoji = success ? '✅' : '❌';
@@ -130,9 +137,11 @@ jobs:
 
             - **构建状态**: ${status}
             - **提交 SHA**: \`${{ github.event.pull_request.head.sha }}\`
+            - **分支**: \`${{ github.event.pull_request.head.ref }}\`
             - **构建时间**: ${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}
+            - **镜像标签**: \`${{ steps.meta.outputs.tags }}\`
 
-            ${success ? '镜像构建验证通过，可以安全合并。' : '请检查构建日志并修复问题。'}`;
+            ${success ? '✅ 镜像构建验证通过，可以安全合并。' : '❌ 请检查构建日志并修复问题。'}`;
 
             // 查找并更新现有评论，或创建新评论
             const { data: comments } = await github.rest.issues.listComments({
