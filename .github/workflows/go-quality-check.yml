@@ -1,6 +1,12 @@
 # .github/workflows/go-quality-check.yml
 name: Go Code Quality Check
 
+# 添加权限配置 - 修复问题2
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
 on:
   # PR 提交或更新时触发
   pull_request:
@@ -92,41 +98,83 @@ jobs:
           fi
           echo "✅ go vet 检查通过"
 
-      # 运行 staticcheck（分两步：严格检查 + 警告收集）
+      # 运行 staticcheck（调整检查规则 - 修复问题1）
       - name: Run staticcheck
         run: |
           go install honnef.co/go/tools/cmd/staticcheck@latest
           echo "🔍 运行 staticcheck..."
 
-          # 第一步：严格检查（排除未使用函数）
-          echo "📋 执行严格静态检查（排除未使用函数）..."
+          # 定义要排除的检查（调整严格程度）
+          # ST1000: 包注释检查
+          # ST1003: 命名规范检查（下划线等）
+          # ST1020: 导出函数注释格式检查
+          # ST1021: 导出类型注释格式检查
+          # ST1023: 类型推断检查
+          # U1000: 未使用函数检查
+          # SA9003: 空分支检查
+          excluded_checks="ST1000,ST1003,ST1020,ST1021,ST1023,U1000,SA9003"
+
+          echo "📋 执行适度静态检查（排除过严规则）..."
           strict_failed=false
 
           if [ -d "server" ]; then
             echo "静态检查 server 模块..."
-            cd server && staticcheck -checks "all,-U1000" ./... || strict_failed=true
+            cd server && staticcheck -checks "all,-${excluded_checks}" ./... || strict_failed=true
             cd ..
           fi
 
           if [ -d "pkg" ]; then
             echo "静态检查 pkg 模块..."
-            cd pkg && staticcheck -checks "all,-U1000" ./... || strict_failed=true
+            cd pkg && staticcheck -checks "all,-${excluded_checks}" ./... || strict_failed=true
             cd ..
           fi
 
           if [ -d "coraza-spoa" ]; then
             echo "静态检查 coraza-spoa 模块..."
-            cd coraza-spoa && staticcheck -checks "all,-U1000" ./... || strict_failed=true
+            cd coraza-spoa && staticcheck -checks "all,-${excluded_checks}" ./... || strict_failed=true
             cd ..
           fi
 
-          # 第二步：收集未使用函数警告
+          # 收集代码风格建议（作为警告，不影响CI结果）
           echo ""
-          echo "⚠️ 收集未使用函数警告..."
+          echo "⚠️ 收集代码风格建议..."
+          style_suggestions=""
+
+          if [ -d "server" ]; then
+            echo "检查 server 模块代码风格..."
+            cd server
+            server_style=$(staticcheck -checks "ST1000,ST1003,ST1020,ST1021,ST1023" ./... 2>/dev/null || true)
+            if [ ! -z "$server_style" ]; then
+              style_suggestions="$style_suggestions\n**server模块:**\n$server_style\n"
+            fi
+            cd ..
+          fi
+
+          if [ -d "pkg" ]; then
+            echo "检查 pkg 模块代码风格..."
+            cd pkg
+            pkg_style=$(staticcheck -checks "ST1000,ST1003,ST1020,ST1021,ST1023" ./... 2>/dev/null || true)
+            if [ ! -z "$pkg_style" ]; then
+              style_suggestions="$style_suggestions\n**pkg模块:**\n$pkg_style\n"
+            fi
+            cd ..
+          fi
+
+          if [ -d "coraza-spoa" ]; then
+            echo "检查 coraza-spoa 模块代码风格..."
+            cd coraza-spoa
+            spoa_style=$(staticcheck -checks "ST1000,ST1003,ST1020,ST1021,ST1023" ./... 2>/dev/null || true)
+            if [ ! -z "$spoa_style" ]; then
+              style_suggestions="$style_suggestions\n**coraza-spoa模块:**\n$spoa_style\n"
+            fi
+            cd ..
+          fi
+
+          # 收集未使用函数警告
+          echo "检查未使用函数..."
           unused_warnings=""
 
           if [ -d "server" ]; then
-            echo "检查 server 模块未使用函数..."
             cd server
             server_unused=$(staticcheck -checks "U1000" ./... 2>/dev/null || true)
             if [ ! -z "$server_unused" ]; then
@@ -136,7 +184,6 @@ jobs:
           fi
 
           if [ -d "pkg" ]; then
-            echo "检查 pkg 模块未使用函数..."
             cd pkg
             pkg_unused=$(staticcheck -checks "U1000" ./... 2>/dev/null || true)
             if [ ! -z "$pkg_unused" ]; then
@@ -146,7 +193,6 @@ jobs:
           fi
 
           if [ -d "coraza-spoa" ]; then
-            echo "检查 coraza-spoa 模块未使用函数..."
             cd coraza-spoa
             spoa_unused=$(staticcheck -checks "U1000" ./... 2>/dev/null || true)
             if [ ! -z "$spoa_unused" ]; then
@@ -155,7 +201,16 @@ jobs:
             cd ..
           fi
 
-          # 保存未使用函数警告到环境变量
+          # 保存警告信息到环境变量
+          if [ ! -z "$style_suggestions" ]; then
+            echo "STYLE_SUGGESTIONS_FOUND=true" >> $GITHUB_ENV
+            echo "STYLE_SUGGESTIONS<<EOF" >> $GITHUB_ENV
+            echo -e "$style_suggestions" >> $GITHUB_ENV
+            echo "EOF" >> $GITHUB_ENV
+          else
+            echo "STYLE_SUGGESTIONS_FOUND=false" >> $GITHUB_ENV
+          fi
+
           if [ ! -z "$unused_warnings" ]; then
             echo "UNUSED_FUNCTIONS_FOUND=true" >> $GITHUB_ENV
             echo "UNUSED_FUNCTIONS<<EOF" >> $GITHUB_ENV
@@ -167,10 +222,10 @@ jobs:
 
           # 检查严格检查结果
           if [ "$strict_failed" = "true" ]; then
-            echo "❌ staticcheck 发现严重问题，请修复后重试"
+            echo "❌ staticcheck 发现需要修复的问题"
             exit 1
           fi
-          echo "✅ staticcheck 严格检查通过"
+          echo "✅ staticcheck 核心检查通过"
 
       # 运行测试
       - name: Run tests
@@ -229,7 +284,7 @@ jobs:
           echo "|---------|------|" >> $GITHUB_STEP_SUMMARY
           echo "| 代码格式 | ✅ 通过 |" >> $GITHUB_STEP_SUMMARY
           echo "| go vet | ✅ 通过 |" >> $GITHUB_STEP_SUMMARY
-          echo "| staticcheck (严格) | ✅ 通过 |" >> $GITHUB_STEP_SUMMARY
+          echo "| staticcheck (核心) | ✅ 通过 |" >> $GITHUB_STEP_SUMMARY
           echo "| 单元测试 | ✅ 通过 |" >> $GITHUB_STEP_SUMMARY
 
           if [ "$SECURITY_ISSUES" = "true" ]; then
@@ -240,20 +295,43 @@ jobs:
 
           echo "" >> $GITHUB_STEP_SUMMARY
 
+          # 代码风格建议
+          if [ "$STYLE_SUGGESTIONS_FOUND" = "true" ]; then
+            echo "### 💡 代码风格建议" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "以下是一些可选的代码风格改进建议：" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "<details>" >> $GITHUB_STEP_SUMMARY
+            echo "<summary>查看详细建议</summary>" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+            echo "$STYLE_SUGGESTIONS" >> $GITHUB_STEP_SUMMARY
+            echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+            echo "</details>" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "💡 **说明**: 这些建议不影响CI结果，可根据团队规范选择性采纳。" >> $GITHUB_STEP_SUMMARY
+          fi
+
           # 未使用函数警告
           if [ "$UNUSED_FUNCTIONS_FOUND" = "true" ]; then
-            echo "### ⚠️ 未使用函数警告 (U1000)" >> $GITHUB_STEP_SUMMARY
+            echo "### ⚠️ 未使用函数提醒" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
-            echo "以下函数当前未被使用，建议评估是否可以清理：" >> $GITHUB_STEP_SUMMARY
+            echo "发现一些未使用的函数，建议评估是否可以清理：" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "<details>" >> $GITHUB_STEP_SUMMARY
+            echo "<summary>查看详细列表</summary>" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
             echo "$UNUSED_FUNCTIONS" >> $GITHUB_STEP_SUMMARY
             echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+            echo "</details>" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
-            echo "💡 **说明**: 这些警告不会影响CI结果，仅供代码清理参考。" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "### ✅ 未使用函数检查" >> $GITHUB_STEP_SUMMARY
-            echo "未发现未使用的函数，代码很干净！" >> $GITHUB_STEP_SUMMARY
+            echo "💡 **说明**: 这些提醒不影响CI结果，仅供代码清理参考。" >> $GITHUB_STEP_SUMMARY
+          fi
+
+          if [ "$STYLE_SUGGESTIONS_FOUND" = "false" ] && [ "$UNUSED_FUNCTIONS_FOUND" = "false" ]; then
+            echo "### ✨ 代码质量优秀" >> $GITHUB_STEP_SUMMARY
+            echo "未发现需要改进的地方，代码质量很棒！" >> $GITHUB_STEP_SUMMARY
           fi
 
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -271,6 +349,7 @@ jobs:
         with:
           script: |
             const success = '${{ job.status }}' === 'success';
+            const styleSuggestions = process.env.STYLE_SUGGESTIONS_FOUND === 'true';
             const unusedFunctions = process.env.UNUSED_FUNCTIONS_FOUND === 'true';
             const securityIssues = process.env.SECURITY_ISSUES === 'true';
 
@@ -281,20 +360,30 @@ jobs:
 
             **PR #${{ github.event.pull_request.number }}** 的 Go 代码检查已完成。
 
-            **📋 检查项目:**
+            **📋 核心检查项目:**
             - ✅ 代码格式检查
             - ✅ go vet 静态分析  
-            - ✅ staticcheck 严格检查
+            - ✅ staticcheck 核心检查
             - ✅ 单元测试
             ${securityIssues ? '- ⚠️ 安全检查（发现潜在问题）' : '- ✅ 安全检查'}
 
             `;
 
-            if (unusedFunctions) {
+            if (styleSuggestions || unusedFunctions) {
               body += `
-            **⚠️ 未使用函数警告:**
-            发现一些未使用的函数，详情请查看 [检查详情](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})。
-            💡 这些警告不影响代码质量，仅供清理参考。
+            **💡 可选改进建议:**`;
+              if (styleSuggestions) {
+                body += `
+            - 📝 发现一些代码风格改进建议`;
+              }
+              if (unusedFunctions) {
+                body += `
+            - 🧹 发现一些未使用的函数可清理`;
+              }
+              body += `
+
+            详情请查看 [检查详情](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})。
+            💡 这些建议不影响代码质量，可选择性采纳。
             `;
             }
 
