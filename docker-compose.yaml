@@ -1,5 +1,3 @@
-version: "3.8"
-
 services:
   # MongoDB 服务
   mongodb:
@@ -43,7 +41,7 @@ services:
       - "80:80"
       - "8404:8404"
     volumes:
-      - ruiqi_data:/app/data
+      - ruiqi_data:/app/data # 修改：确保卷名一致
     networks:
       - waf-network
 
@@ -53,7 +51,7 @@ volumes:
     driver: local
   mongodb_config:
     driver: local
-  simple_waf_data:
+  ruiqi_data: # 修改：添加 ruiqi_data 卷定义
     driver: local
 
 # 定义网络
