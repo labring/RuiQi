@@ -19,12 +19,13 @@ services:
     # 可选：添加命令行参数
     # command: --wiredTigerCacheSizeGB 1.5
 
-  # RuiQi WAF 服务
-  RuiQi:
+  # RuiQi WAF 服务（统一使用小写命名）
+  ruiqi:
     build:
       context: .
       dockerfile: dockerfile
-    container_name: RuiQi
+    image: ruiqi-waf # 镜像名小写
+    container_name: ruiqi-waf # 容器名小写
     restart: always
     depends_on:
       - mongodb
@@ -41,7 +42,7 @@ services:
       - "80:80"
       - "8404:8404"
     volumes:
-      - ruiqi_data:/app/data # 修改：确保卷名一致
+      - ruiqi_data:/app/data
     networks:
       - waf-network
 
@@ -51,7 +52,7 @@ volumes:
     driver: local
   mongodb_config:
     driver: local
-  ruiqi_data: # 修改：添加 ruiqi_data 卷定义
+  ruiqi_data:
     driver: local
 
 # 定义网络

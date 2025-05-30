@@ -30,7 +30,7 @@ COPY geo-ip/ ./geo-ip/
 COPY --from=frontend-builder /app/dist ./server/web/dist
 # 使用Go的工作区功能进行构建
 RUN go work use ./coraza-spoa ./pkg ./server
-RUN cd server && go build -o ../RuiQi-server main.go
+RUN cd server && go build -o ../ruiqi-waf main.go
 
 # 阶段3: 最终镜像 - 使用Ubuntu 24.04并安装HAProxy 3.0
 FROM ubuntu:24.04
@@ -52,11 +52,9 @@ COPY --from=backend-builder /build/ruiqi-waf .
 COPY --from=backend-builder /build/server/web/dist ./web/dist
 # 复制Swagger文档文件
 COPY --from=backend-builder /build/server/docs/ ./docs/
-
-# 创建root用户家目录下的RuiQi目录并移动geo-ip文件夹进去
-RUN mkdir -p /root/RuiQi
-COPY --from=backend-builder /build/geo-ip/ /root/RuiQi/geo-ip/
-
+# 创建root用户家目录下的ruiqi-waf目录并移动geo-ip文件夹进去
+RUN mkdir -p /root/ruiqi-waf
+COPY --from=backend-builder /build/geo-ip/ /root/ruiqi-waf/geo-ip/
 # 设置运行权限
 RUN chmod +x /app/ruiqi-waf
 # 设置环境变量
