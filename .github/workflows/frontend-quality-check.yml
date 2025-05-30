@@ -1,11 +1,12 @@
 # .github/workflows/frontend-quality-check.yml
 name: Frontend Code Quality Check
 
-# 在这里明确声明所需的最小权限
+# 明确声明所需的最小权限
 permissions:
   contents: read # 读取代码
   pull-requests: write # 在PR上评论
   issues: write # 创建issue评论（PR实际上是特殊的issue）
+
 on:
   # PR 提交或更新时触发
   pull_request:
@@ -309,13 +310,33 @@ jobs:
 
               如果您的前端代码不在 \`web/\` 目录下，请调整工作流配置。`;
 
-              // 发布评论
-              await github.rest.issues.createComment({
+              // 查找现有评论
+              const { data: comments } = await github.rest.issues.listComments({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 issue_number: context.issue.number,
-                body: body
               });
+
+              const botComment = comments.find(comment => 
+                comment.user.type === 'Bot' && 
+                comment.body.includes('🎨 前端代码检查')
+              );
+
+              if (botComment) {
+                await github.rest.issues.updateComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  comment_id: botComment.id,
+                  body: body
+                });
+              } else {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: context.issue.number,
+                  body: body
+                });
+              }
               return;
             }
 
