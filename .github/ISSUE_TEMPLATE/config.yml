@@ -1,4 +1,9 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-issue-config.json
+# GitHub Issue Template Configuration
+# Reference: https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/configuring-issue-templates-for-your-repository
+
 blank_issues_enabled: false
+
 contact_links:
   # English Section
   - name: 📚 Documentation
@@ -16,7 +21,7 @@ contact_links:
   - name: 🌐 Try RuiQi WAF
     url: https://usw.sealos.io/?openapp=system-template%3FtemplateName%3DRuiqi-Waf
     about: Deploy and try RuiQi WAF in 30 seconds
-
+  
   # Chinese Section / 中文区域
   - name: 📚 文档
     url: https://github.com/HUAHUAI23/RuiQi/blob/main/README.md
