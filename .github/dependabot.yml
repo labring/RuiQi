@@ -18,8 +18,7 @@ updates:
     commit-message:
       prefix: "chore"
       include: "scope"
-    # 版本策略：只在必要时更新版本约束，避免不必要的更改
-    versioning-strategy: "increase-if-necessary"
+    # 注意：versioning-strategy 不支持 gomod，已移除
     groups:
       # 将小版本和补丁更新合并到一个 PR
       go-minor-patch:
@@ -76,7 +75,7 @@ updates:
           - "react-dom"
           - "react-*"
         update-types:
-          - "patch"  # React 只允许补丁更新，减少风险
+          - "patch" # React 只允许补丁更新，减少风险
       # 工具库分组（数据处理、格式化等）
       utilities:
         dependency-type: "production"
@@ -108,15 +107,15 @@ updates:
         update-types: ["version-update:semver-major"]
       # 特定依赖的版本锁定
       - dependency-name: "react"
-        versions: ["19.x"]  # 暂时保持在 React 18，React 19 需要手动升级
+        versions: ["19.x"] # 暂时保持在 React 18，React 19 需要手动升级
       - dependency-name: "react-dom"
         versions: ["19.x"]
       - dependency-name: "typescript"
-        versions: ["5.7.x", "5.8.x"]  # TypeScript 5.6 相对稳定
+        versions: ["5.7.x", "5.8.x"] # TypeScript 5.6 相对稳定
       - dependency-name: "node"
-        versions: [">23.10.0"]  # 与 Dockerfile 保持一致，锁定在 23.10.0
+        versions: [">23.10.0"] # 与 Dockerfile 保持一致，锁定在 23.10.0
       - dependency-name: "pnpm"
-        versions: [">10.6.5"]  # 与 Dockerfile 保持一致，锁定在 10.6.5
+        versions: [">10.6.5"] # 与 Dockerfile 保持一致，锁定在 10.6.5
       # 3D 库需要谨慎更新（可能影响渲染）
       - dependency-name: "three"
         update-types: ["version-update:semver-minor"]
@@ -163,19 +162,20 @@ updates:
       # 忽略主要版本更新的 Docker 镜像（如 HAProxy 3.x → 4.x）
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
-      
+
       # === 构建环境版本锁定 ===
       # 锁定 HAProxy 版本在 3.0.10，防止自动更新
       - dependency-name: "haproxy"
-        versions: [">3.0.10"]  # 忽略所有高于 3.0.10 的版本
-      
+        versions: [">3.0.10"] # 忽略所有高于 3.0.10 的版本
+
       # 锁定 Node.js 版本在 23.10.0，确保前端构建环境一致性
       - dependency-name: "node"
-        versions: [">23.10.0"]  # 忽略所有高于 23.10.0 的版本
-      
+        versions: [">23.10.0"] # 忽略所有高于 23.10.0 的版本
+
       # 锁定 Golang 版本在 1.24.1，确保后端构建环境一致性
       - dependency-name: "golang"
-        versions: [">1.24.1"]  # 忽略所有高于 1.24.1 的版本
-      
+        versions: [">1.24.1"] # 忽略所有高于 1.24.1 的版本
+
+
       # 注意：pnpm 版本在 Dockerfile 中通过 npm install -g 安装
       # 需要在前端项目的 engines 字段中控制，Dependabot 不会直接管理
