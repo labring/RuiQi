@@ -63,7 +63,7 @@ jobs:
         if: steps.check-frontend.outputs.exists == 'true'
         uses: pnpm/action-setup@v4
         with:
-          version: 10.6.5
+          version: 10.11.0
 
       - name: Get pnpm store directory
         if: steps.check-frontend.outputs.exists == 'true'

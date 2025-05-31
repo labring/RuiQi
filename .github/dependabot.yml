@@ -18,7 +18,6 @@ updates:
     commit-message:
       prefix: "chore"
       include: "scope"
-    # 注意：versioning-strategy 不支持 gomod，已移除
     groups:
       # 将小版本和补丁更新合并到一个 PR
       go-minor-patch:
@@ -34,11 +33,11 @@ updates:
         patterns:
           - "*"
     ignore:
-      # 忽略主要版本更新（v1.x → v2.x），避免破坏性更改
+      # 只忽略主要版本更新，允许小版本和补丁更新
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
 
-  # 前端依赖更新（pnpm 项目使用 npm 生态系统）
+  # 前端依赖更新（更灵活的策略）
   - package-ecosystem: "npm"
     directory: "/web"
     schedule:
@@ -46,7 +45,7 @@ updates:
       day: "monday"
       time: "08:00"
       timezone: "Asia/Shanghai"
-    open-pull-requests-limit: 8
+    open-pull-requests-limit: 10 # 增加限制，允许更多更新
     labels:
       - "dependencies"
       - "frontend"
@@ -54,10 +53,20 @@ updates:
     commit-message:
       prefix: "chore"
       include: "scope"
-    # 版本策略：保持现有约束，只在必要时更新
     versioning-strategy: "increase-if-necessary"
     groups:
-      # UI 库分组（Radix UI 等）
+      # 关键框架分组 - 只限制主版本更新
+      critical-frameworks:
+        dependency-type: "production"
+        patterns:
+          - "react"
+          - "react-dom"
+          - "vite"
+        update-types:
+          - "minor"
+          - "patch"
+
+      # UI 库分组 - 允许更多更新
       ui-libraries:
         dependency-type: "production"
         patterns:
@@ -67,16 +76,8 @@ updates:
         update-types:
           - "minor"
           - "patch"
-      # 核心框架分组（React 相关）
-      react-ecosystem:
-        dependency-type: "production"
-        patterns:
-          - "react"
-          - "react-dom"
-          - "react-*"
-        update-types:
-          - "patch" # React 只允许补丁更新，减少风险
-      # 工具库分组（数据处理、格式化等）
+
+      # 工具库分组 - 相对自由
       utilities:
         dependency-type: "production"
         patterns:
@@ -89,38 +90,47 @@ updates:
         update-types:
           - "minor"
           - "patch"
-      # 开发工具分组（构建、类型检查等）
+
+      # 开发工具分组 - 允许积极更新
       dev-tools:
         dependency-type: "development"
         patterns:
-          - "vite"
           - "typescript*"
           - "eslint*"
           - "@types/*"
           - "@vitejs/*"
+          - "esbuild"
         update-types:
           - "minor"
           - "patch"
+
+      # 安全更新优先处理
+      security-updates:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
     ignore:
-      # 忽略主要版本更新，需要手动测试兼容性
+      # === 谨慎处理的主版本更新 ===
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
-      # 特定依赖的版本锁定
+
+      # === 特定库的策略 ===
+      # React 18 -> 19 需要手动测试，但允许 18.x 内的更新
       - dependency-name: "react"
-        versions: ["19.x"] # 暂时保持在 React 18，React 19 需要手动升级
+        versions: [">= 19.0.0"]
       - dependency-name: "react-dom"
-        versions: ["19.x"]
+        versions: [">= 19.0.0"]
+
+      # TypeScript 主版本更新需要谨慎
       - dependency-name: "typescript"
-        versions: ["5.7.x", "5.8.x"] # TypeScript 5.6 相对稳定
-      - dependency-name: "node"
-        versions: [">23.10.0"] # 与 Dockerfile 保持一致，锁定在 23.10.0
-      - dependency-name: "pnpm"
-        versions: [">10.6.5"] # 与 Dockerfile 保持一致，锁定在 10.6.5
-      # 3D 库需要谨慎更新（可能影响渲染）
+        versions: [">= 6.0.0"]
+
+      # 3D 库需要谨慎处理
       - dependency-name: "three"
-        update-types: ["version-update:semver-minor"]
+        update-types: ["version-update:semver-major"]
       - dependency-name: "three-globe"
-        update-types: ["version-update:semver-minor"]
+        update-types: ["version-update:semver-major"]
 
   # GitHub Actions 更新
   - package-ecosystem: "github-actions"
@@ -138,12 +148,11 @@ updates:
       prefix: "ci"
       include: "scope"
     groups:
-      # 所有 GitHub Actions 合并更新
       github-actions:
         patterns:
           - "*"
 
-  # Docker 基础镜像更新（项目有 Dockerfile）
+  # Docker 基础镜像更新
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
@@ -151,7 +160,7 @@ updates:
       day: "monday"
       time: "08:00"
       timezone: "Asia/Shanghai"
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 5
     labels:
       - "dependencies"
       - "docker"
@@ -159,7 +168,7 @@ updates:
       prefix: "docker"
       include: "scope"
     ignore:
-      # 忽略主要版本更新的 Docker 镜像（如 HAProxy 3.x → 4.x）
+      # 只忽略主版本更新，允许补丁和小版本更新
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
 
@@ -168,14 +177,6 @@ updates:
       - dependency-name: "haproxy"
         versions: [">3.0.10"] # 忽略所有高于 3.0.10 的版本
 
-      # 锁定 Node.js 版本在 23.10.0，确保前端构建环境一致性
-      - dependency-name: "node"
-        versions: [">23.10.0"] # 忽略所有高于 23.10.0 的版本
-
       # 锁定 Golang 版本在 1.24.1，确保后端构建环境一致性
       - dependency-name: "golang"
         versions: [">1.24.1"] # 忽略所有高于 1.24.1 的版本
-
-
-      # 注意：pnpm 版本在 Dockerfile 中通过 npm install -g 安装
-      # 需要在前端项目的 engines 字段中控制，Dependabot 不会直接管理
