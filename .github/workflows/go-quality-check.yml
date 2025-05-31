@@ -209,7 +209,7 @@ jobs:
       - name: Generate Go check summary
         if: always()
         run: |
-          echo "## 🐹 Go Code Quality Check Report" >> $GITHUB_STEP_SUMMARY
+          echo "## ⚡ Go Code Quality Check Report" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           # 检查状态
@@ -362,7 +362,8 @@ jobs:
             **⚠️ 需要关注:** 发现需要修复的重要问题，请查看详细日志。`;
             }
 
-            let body = `## 🐹 Go Code Quality Check ${statusEn} ${emoji}
+            // 组合最终内容（中文，英文）
+            let body = `## ⚡ Go Code Quality Check ${statusEn} ${emoji}
 
             **PR #${{ github.event.pull_request.number }}** Go code quality check completed.
 
@@ -380,8 +381,7 @@ jobs:
             });
 
             const botComment = comments.find(comment => 
-              comment.user.type === 'Bot' && 
-              comment.body.includes('🐹 Go Code Quality Check')
+              comment.user.type === 'Bot' && comment.body.includes('⚡ Go Code Quality Check')
             );
 
             if (botComment) {
