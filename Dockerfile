@@ -1,7 +1,7 @@
 # 多阶段构建
 # 阶段1: 构建Node.js前端
 # 生产环境使用固定版本
-FROM node:23.10.0-alpine AS frontend-builder
+FROM node:23.11.1-alpine AS frontend-builder
 # 安装pnpm
 RUN npm install -g pnpm@10.11.0
 # 设置工作目录
